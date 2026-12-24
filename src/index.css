@@ -116,19 +116,21 @@ html, body {
   transform: scale(0.98);
 }
 
-.input-ui {
-  width: 100%;
-  background: var(--bg-elev);
-  border: 1px solid var(--border-strong);
-  border-radius: 10px;
-  padding: 9px 12px;
-  color: var(--text);
-  outline: none;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
-}
-.input-ui:focus {
-  border-color: var(--binit);
-  box-shadow: 0 0 0 3px var(--binit-soft);
+@layer components {
+  .input-ui {
+    width: 100%;
+    background: var(--bg-elev);
+    border: 1px solid var(--border-strong);
+    border-radius: 10px;
+    padding: 9px 12px;
+    color: var(--text);
+    outline: none;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+  .input-ui:focus {
+    border-color: var(--binit);
+    box-shadow: 0 0 0 3px var(--binit-soft);
+  }
 }
 
 /* Custom sleek scrollbars */
