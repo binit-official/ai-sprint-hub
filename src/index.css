@@ -1,0 +1,148 @@
+@import "tailwindcss";
+
+:root {
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --binit: #38bdf8;
+  --binit-soft: rgba(56, 189, 248, 0.14);
+  --binit-border: rgba(56, 189, 248, 0.35);
+
+  --arman: #a78bfa;
+  --arman-soft: rgba(167, 139, 250, 0.14);
+  --arman-border: rgba(167, 139, 250, 0.35);
+
+  --green: #34d399;
+  --green-soft: rgba(52, 211, 153, 0.14);
+  --amber: #fbbf24;
+  --amber-soft: rgba(251, 191, 36, 0.14);
+  --rose: #fb7185;
+  --rose-soft: rgba(251, 113, 133, 0.14);
+}
+
+[data-theme="dark"] {
+  --bg: #07090f;
+  --bg-elev: #0c1018;
+  --surface: rgba(18, 24, 38, 0.85);
+  --surface-solid: #121826;
+  --surface-2: #182033;
+  --surface-hover: #1f2a42;
+  --border: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --text: #f3f6fc;
+  --text-muted: #9aa6be;
+  --text-faint: #67748f;
+  --code-bg: #070a11;
+  --shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+  --glow-a: rgba(56, 189, 248, 0.13);
+  --glow-b: rgba(167, 139, 250, 0.14);
+  --glow-c: rgba(52, 211, 153, 0.07);
+}
+
+[data-theme="light"] {
+  --bg: #f3f6fb;
+  --bg-elev: #ffffff;
+  --surface: rgba(255, 255, 255, 0.92);
+  --surface-solid: #ffffff;
+  --surface-2: #f1f5f9;
+  --surface-hover: #e5ebf3;
+  --border: rgba(15, 23, 42, 0.08);
+  --border-strong: rgba(15, 23, 42, 0.16);
+  --text: #0f172a;
+  --text-muted: #475569;
+  --text-faint: #64748b;
+  --code-bg: #0f172a;
+  --shadow: 0 14px 36px rgba(15, 23, 42, 0.09);
+  --glow-a: rgba(14, 165, 233, 0.09);
+  --glow-b: rgba(139, 92, 246, 0.09);
+  --glow-c: rgba(16, 185, 129, 0.06);
+  --binit: #0284c7;
+  --binit-soft: rgba(2, 132, 199, 0.11);
+  --binit-border: rgba(2, 132, 199, 0.35);
+  --arman: #7c3aed;
+  --arman-soft: rgba(124, 58, 237, 0.11);
+  --arman-border: rgba(124, 58, 237, 0.35);
+  --green: #059669;
+  --green-soft: rgba(5, 150, 105, 0.11);
+  --amber: #d97706;
+  --amber-soft: rgba(217, 119, 6, 0.12);
+  --rose: #e11d48;
+  --rose-soft: rgba(225, 29, 72, 0.11);
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(900px 460px at 12% -5%, var(--glow-a), transparent 60%),
+    radial-gradient(800px 440px at 90% 0%, var(--glow-b), transparent 60%),
+    radial-gradient(700px 420px at 50% 100%, var(--glow-c), transparent 65%);
+  background-attachment: fixed;
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-mono { font-family: var(--font-mono); }
+
+.glass-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-radius: 16px;
+}
+
+.surface-inset {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.btn-brand {
+  background: linear-gradient(135deg, #0ea5e9 0%, #6366f1 55%, #8b5cf6 100%);
+  color: #ffffff;
+  border: none;
+  box-shadow: 0 6px 20px rgba(99, 102, 241, 0.28);
+  transition: transform 0.12s ease, filter 0.15s ease, box-shadow 0.15s ease;
+}
+.btn-brand:hover {
+  filter: brightness(1.08);
+  box-shadow: 0 8px 26px rgba(99, 102, 241, 0.38);
+}
+.btn-brand:active {
+  transform: scale(0.98);
+}
+
+.input-ui {
+  width: 100%;
+  background: var(--bg-elev);
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  padding: 9px 12px;
+  color: var(--text);
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.input-ui:focus {
+  border-color: var(--binit);
+  box-shadow: 0 0 0 3px var(--binit-soft);
+}
+
+/* Custom sleek scrollbars */
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 99px; }
+::-webkit-scrollbar-thumb:hover { background: var(--text-faint); }
+
+/* Subtle animated shimmer border for launch day */
+.hero-glow {
+  background:
+    radial-gradient(620px 260px at 8% -10%, rgba(56, 189, 248, 0.2), transparent 62%),
+    radial-gradient(560px 260px at 94% -10%, rgba(167, 139, 250, 0.22), transparent 62%),
+    var(--surface);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow);
+}

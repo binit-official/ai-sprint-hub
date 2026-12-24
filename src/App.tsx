@@ -1,0 +1,701 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
+import {
+  BookOpen,
+  Briefcase,
+  Calendar,
+  ChevronLeft,
+  ChevronRight,
+  Command,
+  HelpCircle,
+  LogOut,
+  Map,
+  Menu,
+  MessageSquareText,
+  Mic,
+  Moon,
+  Rocket,
+  Settings,
+  Sun,
+  Upload,
+  X
+} from "lucide-react";
+import { DAILY_STEPS, DAYS, PARTNERS } from "./data/curriculum";
+import { clearSession, getSavedSession, saveSession } from "./lib/auth";
+import {
+  createDefaultState,
+  loadLocalState,
+  mergeWithDefaults,
+  RealtimeRoom,
+  saveLocalState,
+  uid
+} from "./lib/store";
+import { buildSprintICS, daysUntilDate, formatShortDate, getAutoDayIndex } from "./lib/dates";
+import type { PartnerId, SprintState, SyncStatus, ViewId } from "./types";
+import { LoginScreen } from "./components/LoginScreen";
+import { TodayView } from "./components/TodayView";
+import { SlateView } from "./components/SlateView";
+import { ProjectsView } from "./components/ProjectsView";
+import { DoubtsView, TeachBackView, WorkView } from "./components/CollabViews";
+import { JobsView, RoadmapView, StoriesView } from "./components/CareerViews";
+import { CommandPalette } from "./components/CommandPalette";
+import { AppModal, DoubtModal, MetricModal, ProofModal, SettingsModal } from "./components/Modals";
+
+export function App() {
+  const [state, setState] = useState<SprintState>(() => loadLocalState());
+  const [sessionUser, setSessionUser] = useState<PartnerId | null>(() => getSavedSession());
+  const [view, setView] = useState<ViewId>("today");
+  const [mobileMenu, setMobileMenu] = useState(false);
+  const [cmdOpen, setCmdOpen] = useState(false);
+  const [proofModal, setProofModal] = useState<{ dayId: string; partnerId: PartnerId } | null>(null);
+  const [doubtModalDay, setDoubtModalDay] = useState<string | null>(null);
+  const [appModalOpen, setAppModalOpen] = useState(false);
+  const [metricModalOpen, setMetricModalOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>({ mode: "local", text: "Local" });
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [countdown, setCountdown] = useState("--h --m");
+
+  const roomRef = useRef<RealtimeRoom>(new RealtimeRoom());
+  const pushTimerRef = useRef<number | null>(null);
+  const suppressRemoteRef = useRef(false);
+
+  const showToast = useCallback((msg: string) => {
+    setToastMsg(msg);
+  }, []);
+
+  useEffect(() => {
+    if (!toastMsg) return;
+    const t = setTimeout(() => setToastMsg(null), 2600);
+    return () => clearTimeout(t);
+  }, [toastMsg]);
+
+  useEffect(() => {
+    document.documentElement.setAttribute("data-theme", state.settings.theme);
+  }, [state.settings.theme]);
+
+  const updateState = useCallback((fn: (draft: SprintState) => void, pushRemote = true) => {
+    setState((prev) => {
+      const next = structuredClone(prev);
+      fn(next);
+      next.updatedAt = new Date().toISOString();
+      saveLocalState(next);
+      if (pushRemote && !suppressRemoteRef.current && next.settings.supabaseUrl && next.settings.supabaseAnonKey && next.settings.roomId) {
+        setSyncStatus({ mode: "syncing", text: "Syncing…" });
+        if (pushTimerRef.current) window.clearTimeout(pushTimerRef.current);
+        pushTimerRef.current = window.setTimeout(() => {
+          roomRef.current.push(next)
+            .then(() => setSyncStatus({ mode: "live", text: "Live" }))
+            .catch(() => setSyncStatus({ mode: "error", text: "Sync err" }));
+        }, 350);
+      }
+      return next;
+    });
+  }, []);
+
+  // Auto-connect Supabase on startup if saved
+  useEffect(() => {
+    const { supabaseUrl, supabaseAnonKey, roomId } = state.settings;
+    if (!supabaseUrl || !supabaseAnonKey || !roomId) return;
+    roomRef.current.connect(
+      supabaseUrl,
+      supabaseAnonKey,
+      roomId,
+      state,
+      (remote) => {
+        suppressRemoteRef.current = true;
+        setState((prev) => {
+          const merged = mergeWithDefaults({
+            ...remote,
+            settings: {
+              ...prev.settings,
+              sprintStartDate: remote.settings?.sprintStartDate ?? prev.settings.sprintStartDate,
+              teachBackTime: remote.settings?.teachBackTime ?? prev.settings.teachBackTime
+            }
+          });
+          saveLocalState(merged);
+          return merged;
+        });
+        suppressRemoteRef.current = false;
+      },
+      (mode, text) => setSyncStatus({ mode, text })
+    );
+    return () => { roomRef.current.disconnect(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Keyboard shortcuts: Ctrl/Cmd+K, [ / ]
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      const typing = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCmdOpen((o) => !o);
+      } else if (!typing && e.key === "[") {
+        updateState((s) => { s.settings.currentDayIndex = Math.max(0, s.settings.currentDayIndex - 1); });
+      } else if (!typing && e.key === "]") {
+        updateState((s) => { s.settings.currentDayIndex = Math.min(DAYS.length - 1, s.settings.currentDayIndex + 1); });
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [updateState]);
+
+  // Countdown to tonight's Teach-Back
+  useEffect(() => {
+    const tick = () => {
+      const [hh, mm] = (state.settings.teachBackTime || "21:00").split(":").map(Number);
+      const now = new Date();
+      const target = new Date();
+      target.setHours(hh || 21, mm || 0, 0, 0);
+      if (target <= now) target.setDate(target.getDate() + 1);
+      const sec = Math.floor((target.getTime() - now.getTime()) / 1000);
+      setCountdown(`${String(Math.floor(sec / 3600)).padStart(2, "0")}h ${String(Math.floor((sec % 3600) / 60)).padStart(2, "0")}m`);
+    };
+    tick();
+    const id = setInterval(tick, 30000);
+    return () => clearInterval(id);
+  }, [state.settings.teachBackTime]);
+
+  const curDay = DAYS[Math.max(0, Math.min(DAYS.length - 1, state.settings.currentDayIndex))];
+
+  const stats = useMemo(() => {
+    const total = DAYS.length * DAILY_STEPS.length;
+    let bDone = 0, aDone = 0, proofs = 0, bugs = 0;
+    DAYS.forEach((d) => {
+      const ds = state.days[d.id];
+      DAILY_STEPS.forEach((st) => {
+        if (ds.checklist.binit[st.id]) bDone++;
+        if (ds.checklist.arman[st.id]) aDone++;
+      });
+      if (ds.proofs.binit) { proofs++; if (ds.proofs.binit.bugHit?.trim()) bugs++; }
+      if (ds.proofs.arman) { proofs++; if (ds.proofs.arman.bugHit?.trim()) bugs++; }
+    });
+    const d21Idx = DAYS.findIndex((d) => d.id === "D21");
+    const daysLeft = daysUntilDate(state.settings.sprintStartDate, d21Idx);
+    return {
+      bPct: Math.round((bDone / total) * 100),
+      aPct: Math.round((aDone / total) * 100),
+      allPct: Math.round(((bDone + aDone) / (total * 2)) * 100),
+      proofs,
+      bugs,
+      openDoubts: state.doubts.filter((d) => d.status !== "resolved").length,
+      daysLeft
+    };
+  }, [state]);
+
+  // Keep activeUser strictly synced to the logged-in account
+  useEffect(() => {
+    if (sessionUser && state.settings.activeUser !== sessionUser) {
+      updateState((s) => { s.settings.activeUser = sessionUser; }, false);
+    }
+  }, [sessionUser, state.settings.activeUser, updateState]);
+
+  const navItems: { id: ViewId; label: string; icon: React.ReactNode; badge?: string | number; warn?: boolean }[] = [
+    { id: "today", label: "Today", icon: <Calendar className="w-4 h-4" />, badge: curDay.code.replace("Day ", "D") },
+    { id: "slate", label: "Shared Slate", icon: <MessageSquareText className="w-4 h-4" />, badge: state.slate.messages.length, warn: state.slate.messages.some((m) => m.pinned && m.tag === "blocker") },
+    { id: "projects", label: "Projects & Agents", icon: <Rocket className="w-4 h-4" />, badge: 6 },
+    { id: "work", label: "Share Work", icon: <Upload className="w-4 h-4" />, badge: stats.proofs },
+    { id: "doubts", label: "Doubts", icon: <HelpCircle className="w-4 h-4" />, badge: stats.openDoubts, warn: stats.openDoubts > 0 },
+    { id: "teachback", label: "Teach-Back", icon: <Mic className="w-4 h-4" /> },
+    { id: "roadmap", label: "Roadmap", icon: <Map className="w-4 h-4" /> },
+    { id: "stories", label: "STAR Bugs", icon: <BookOpen className="w-4 h-4" />, badge: stats.bugs },
+    { id: "jobs", label: "Job Hub", icon: <Briefcase className="w-4 h-4" />, badge: state.applications.length }
+  ];
+
+  const active = sessionUser || state.settings.activeUser;
+
+  if (!sessionUser) {
+    return (
+      <LoginScreen
+        passwordHashes={state.settings.passwordHashes}
+        onLogin={(user) => {
+          saveSession(user);
+          setSessionUser(user);
+          updateState((s) => { s.settings.activeUser = user; }, false);
+          showToast(`Welcome back, ${PARTNERS[user].name}!`);
+        }}
+      />
+    );
+  }
+
+  const sidebarContent = (
+    <div className="flex flex-col h-full p-3.5">
+      <div className="flex items-center gap-2.5 px-2 pb-4">
+        <div
+          className="w-9 h-9 rounded-xl flex items-center justify-center font-extrabold text-sm text-white shadow-lg"
+          style={{ background: "linear-gradient(135deg,#38bdf8,#6366f1,#a855f7)" }}
+        >
+          BA
+        </div>
+        <div>
+          <div className="font-extrabold text-[15px] leading-tight tracking-tight">AI Sprint Hub</div>
+          <div className="text-[11px] text-[var(--text-faint)]">Binit × Arman · 33 Days</div>
+        </div>
+      </div>
+
+      {/* Logged-In Account Card (Locked — Logout to switch!) */}
+      <div
+        className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl mb-3 border"
+        style={{
+          background: active === "binit" ? "var(--binit-soft)" : "var(--arman-soft)",
+          borderColor: active === "binit" ? "var(--binit-border)" : "var(--arman-border)"
+        }}
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          <div
+            className="w-7 h-7 rounded-full flex items-center justify-center text-xs font-extrabold text-white shrink-0"
+            style={{ background: active === "binit" ? "linear-gradient(135deg,#0ea5e9,#38bdf8)" : "linear-gradient(135deg,#7c3aed,#a78bfa)" }}
+          >
+            {PARTNERS[active].initial}
+          </div>
+          <div className="min-w-0">
+            <div className="text-xs font-extrabold truncate" style={{ color: active === "binit" ? "var(--binit)" : "var(--arman)" }}>
+              {PARTNERS[active].name}
+            </div>
+            <div className="text-[10px] text-[var(--text-faint)]">Signed in</div>
+          </div>
+        </div>
+        <button
+          onClick={() => {
+            clearSession();
+            setSessionUser(null);
+            showToast("Signed out cleanly.");
+          }}
+          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10.5px] font-bold bg-[var(--bg-elev)]/80 hover:bg-[var(--bg-elev)] border border-[var(--border)] cursor-pointer text-[var(--text-muted)] hover:text-[var(--text)]"
+          title="Log out to switch account"
+        >
+          <LogOut className="w-3 h-3" /> Out
+        </button>
+      </div>
+
+      {/* Quick Command Search */}
+      <button
+        onClick={() => setCmdOpen(true)}
+        className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl text-xs text-[var(--text-faint)] bg-[var(--bg-elev)] border border-[var(--border)] hover:border-[var(--border-strong)] mb-3 cursor-pointer transition"
+      >
+        <span className="inline-flex items-center gap-1.5"><Command className="w-3.5 h-3.5" /> Quick jump...</span>
+        <kbd className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-[var(--surface-2)] border border-[var(--border)]">Ctrl K</kbd>
+      </button>
+
+      {/* Nav */}
+      <nav className="flex-1 space-y-0.5">
+        {navItems.map((item) => {
+          const on = view === item.id;
+          return (
+            <button
+              key={item.id}
+              onClick={() => { setView(item.id); setMobileMenu(false); }}
+              className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-[13px] font-medium cursor-pointer transition ${
+                on ? "bg-[var(--surface-2)] text-[var(--text)] font-semibold border border-[var(--border)]" : "text-[var(--text-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--text)] border border-transparent"
+              }`}
+            >
+              {item.icon}
+              <span>{item.label}</span>
+              {item.badge !== undefined && (
+                <span
+                  className="ml-auto text-[10.5px] font-bold px-2 py-0.5 rounded-full"
+                  style={
+                    item.warn
+                      ? { background: "var(--amber-soft)", color: "var(--amber)" }
+                      : on
+                        ? { background: "var(--binit-soft)", color: "var(--binit)" }
+                        : { background: "var(--surface-hover)", color: "var(--text-muted)" }
+                  }
+                >
+                  {item.badge}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* Progress Footer */}
+      <div className="mt-3 space-y-2.5">
+        <div className="surface-inset p-3">
+          <div className="flex justify-between text-xs font-bold mb-2">
+            <span>Sprint Progress</span>
+            <span>{stats.allPct}%</span>
+          </div>
+          <div className="space-y-1.5">
+            {([["B", stats.bPct, "var(--binit)"], ["A", stats.aPct, "var(--arman)"]] as const).map(([lbl, pct, col]) => (
+              <div key={lbl} className="flex items-center gap-2">
+                <span className="text-[10px] font-bold w-3" style={{ color: col }}>{lbl}</span>
+                <div className="flex-1 h-1.5 rounded-full bg-[var(--bg-elev)] overflow-hidden">
+                  <div className="h-full rounded-full transition-all duration-300" style={{ width: `${pct}%`, background: col }} />
+                </div>
+                <span className="text-[10px] font-mono text-[var(--text-faint)] w-7 text-right">{pct}%</span>
+              </div>
+            ))}
+          </div>
+          <div className="text-[10.5px] text-[var(--text-faint)] mt-2">
+            {stats.daysLeft > 0 ? `${stats.daysLeft}d to Day 21 (${formatShortDate(state.settings.sprintStartDate, DAYS.findIndex((d) => d.id === "D21"))})` : stats.daysLeft === 0 ? "Day 21: Deploy & Apply!" : "Post-Launch · Apply Daily!"}
+          </div>
+        </div>
+
+        <div className="flex gap-1.5">
+          <button
+            onClick={() => setSettingsOpen(true)}
+            className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 rounded-xl text-xs font-semibold bg-[var(--surface-2)] hover:bg-[var(--surface-hover)] border border-[var(--border)] cursor-pointer transition"
+          >
+            <Settings className="w-3.5 h-3.5" /> Sync &amp; Settings
+          </button>
+          <button
+            onClick={() => updateState((s) => { s.settings.theme = s.settings.theme === "dark" ? "light" : "dark"; }, false)}
+            className="p-2 rounded-xl bg-[var(--surface-2)] hover:bg-[var(--surface-hover)] border border-[var(--border)] cursor-pointer transition"
+            title="Toggle theme"
+          >
+            {state.settings.theme === "dark" ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-indigo-500" />}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="flex min-h-screen">
+      {/* Desktop Sidebar */}
+      <aside className="hidden md:block w-[256px] shrink-0 fixed inset-y-0 left-0 z-30 border-r border-[var(--border)] bg-[var(--bg-elev)]/90 backdrop-blur-xl">
+        {sidebarContent}
+      </aside>
+
+      {/* Mobile Drawer */}
+      <AnimatePresence>
+        {mobileMenu && (
+          <>
+            <motion.div className="fixed inset-0 z-40 bg-black/60 md:hidden" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setMobileMenu(false)} />
+            <motion.aside
+              className="fixed inset-y-0 left-0 z-50 w-[264px] border-r border-[var(--border)] bg-[var(--bg-elev)] md:hidden"
+              initial={{ x: -270 }}
+              animate={{ x: 0 }}
+              exit={{ x: -270 }}
+              transition={{ type: "spring", stiffness: 360, damping: 32 }}
+            >
+              <button onClick={() => setMobileMenu(false)} className="absolute top-3 right-3 p-1.5 rounded-lg text-[var(--text-muted)]">
+                <X className="w-4 h-4" />
+              </button>
+              {sidebarContent}
+            </motion.aside>
+          </>
+        )}
+      </AnimatePresence>
+
+      {/* Main Column */}
+      <div className="flex-1 md:ml-[256px] min-w-0 flex flex-col">
+        <header className="sticky top-0 z-20 h-[62px] px-4 sm:px-6 flex items-center justify-between gap-3 border-b border-[var(--border)] bg-[var(--bg)]/75 backdrop-blur-xl">
+          <div className="flex items-center gap-2 min-w-0">
+            <button onClick={() => setMobileMenu(true)} className="md:hidden p-2 rounded-lg hover:bg-[var(--surface-hover)]">
+              <Menu className="w-4 h-4" />
+            </button>
+            <div className="flex items-center gap-1 p-1 rounded-xl bg-[var(--surface-2)] border border-[var(--border)]">
+              <button
+                onClick={() => updateState((s) => { s.settings.currentDayIndex = Math.max(0, s.settings.currentDayIndex - 1); })}
+                className="p-1.5 rounded-lg hover:bg-[var(--surface-hover)] cursor-pointer"
+                title="Previous day ([)"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <select
+                className="bg-transparent text-xs sm:text-[13px] font-bold outline-none px-1 max-w-[185px] sm:max-w-[260px] cursor-pointer"
+                value={state.settings.currentDayIndex}
+                onChange={(e) => updateState((s) => { s.settings.currentDayIndex = Number(e.target.value); })}
+              >
+                {DAYS.map((d, idx) => (
+                  <option key={d.id} value={idx} className="bg-[var(--surface-solid)] text-[var(--text)]">
+                    {d.code} · {formatShortDate(state.settings.sprintStartDate, idx)} — {d.title}
+                  </option>
+                ))}
+              </select>
+              <button
+                onClick={() => updateState((s) => { s.settings.currentDayIndex = Math.min(DAYS.length - 1, s.settings.currentDayIndex + 1); })}
+                className="p-1.5 rounded-lg hover:bg-[var(--surface-hover)] cursor-pointer"
+                title="Next day (])"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-mono font-semibold bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text-muted)]">
+              <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
+              Teach-Back {countdown}
+            </div>
+            <button
+              onClick={() => setSettingsOpen(true)}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-[var(--surface-2)] hover:bg-[var(--surface-hover)] border border-[var(--border)] cursor-pointer transition"
+            >
+              <span
+                className="w-2 h-2 rounded-full"
+                style={{
+                  background:
+                    syncStatus.mode === "live" ? "var(--green)"
+                      : syncStatus.mode === "syncing" ? "var(--amber)"
+                        : syncStatus.mode === "error" ? "var(--rose)"
+                          : "var(--text-faint)"
+                }}
+              />
+              {syncStatus.text}
+            </button>
+          </div>
+        </header>
+
+        <main className="p-4 sm:p-6 max-w-6xl w-full mx-auto flex-1">
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={view}
+              initial={{ opacity: 0, y: 8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.16 }}
+            >
+              {view === "today" && (
+                <TodayView
+                  state={state}
+                  dayDef={curDay}
+                  onUpdate={updateState}
+                  onOpenProof={(dayId, partnerId) => setProofModal({ dayId, partnerId })}
+                  onOpenDoubt={(dayId) => setDoubtModalDay(dayId)}
+                  onNavigate={setView}
+                  onSelectDay={(idx) => updateState((s) => { s.settings.currentDayIndex = idx; })}
+                  onToast={showToast}
+                />
+              )}
+              {view === "slate" && (
+                <SlateView state={state} onUpdate={updateState} onToast={showToast} />
+              )}
+              {view === "projects" && (
+                <ProjectsView state={state} onUpdate={updateState} onToast={showToast} />
+              )}
+              {view === "work" && (
+                <WorkView
+                  state={state}
+                  curDay={curDay}
+                  onUpdate={updateState}
+                  onOpenProof={(dayId, partnerId) => setProofModal({ dayId, partnerId })}
+                />
+              )}
+              {view === "doubts" && (
+                <DoubtsView
+                  state={state}
+                  onUpdate={updateState}
+                  onOpenDoubt={() => setDoubtModalDay(curDay.id)}
+                  onToast={showToast}
+                />
+              )}
+              {view === "teachback" && (
+                <TeachBackView
+                  state={state}
+                  dayDef={curDay}
+                  onUpdate={updateState}
+                  onToast={showToast}
+                />
+              )}
+              {view === "roadmap" && (
+                <RoadmapView
+                  state={state}
+                  onUpdate={updateState}
+                  onSelectDay={(idx) => updateState((s) => { s.settings.currentDayIndex = idx; })}
+                  onNavigate={setView}
+                />
+              )}
+              {view === "stories" && (
+                <StoriesView state={state} onNavigate={setView} onToast={showToast} />
+              )}
+              {view === "jobs" && (
+                <JobsView
+                  state={state}
+                  onUpdate={updateState}
+                  onOpenApp={() => setAppModalOpen(true)}
+                  onOpenMetric={() => setMetricModalOpen(true)}
+                  onToast={showToast}
+                />
+              )}
+            </motion.div>
+          </AnimatePresence>
+        </main>
+      </div>
+
+      {/* Command Palette */}
+      <CommandPalette
+        open={cmdOpen}
+        startDate={state.settings.sprintStartDate}
+        onClose={() => setCmdOpen(false)}
+        onNavigate={setView}
+        onSelectDay={(idx) => updateState((s) => { s.settings.currentDayIndex = idx; })}
+        onOpenProof={() => setProofModal({ dayId: curDay.id, partnerId: active })}
+        onOpenDoubt={() => setDoubtModalDay(curDay.id)}
+      />
+
+      {/* Modals */}
+      {proofModal && (
+        <ProofModal
+          state={state}
+          dayId={proofModal.dayId}
+          partnerId={proofModal.partnerId}
+          onClose={() => setProofModal(null)}
+          onSave={(data) => {
+            updateState((s) => {
+              s.days[proofModal.dayId].proofs[proofModal.partnerId] = { ...data, updatedAt: new Date().toISOString() };
+              s.days[proofModal.dayId].checklist[proofModal.partnerId].build = true;
+            });
+            setProofModal(null);
+            showToast("Proof saved! Bug auto-added to STAR Bank.");
+          }}
+        />
+      )}
+
+      {doubtModalDay && (
+        <DoubtModal
+          defaultDayId={doubtModalDay}
+          author={active}
+          onClose={() => setDoubtModalDay(null)}
+          onSave={(d) => {
+            updateState((s) => {
+              s.doubts.unshift({
+                id: uid("doubt"),
+                ...d,
+                author: s.settings.activeUser,
+                status: "open",
+                savedAsQuiz: false,
+                createdAt: new Date().toISOString(),
+                replies: []
+              });
+            });
+            setDoubtModalDay(null);
+            setView("doubts");
+            showToast("Doubt posted!");
+          }}
+        />
+      )}
+
+      {appModalOpen && (
+        <AppModal
+          onClose={() => setAppModalOpen(false)}
+          onSave={(d) => {
+            updateState((s) => {
+              s.applications.unshift({
+                id: uid("app"),
+                owner: s.settings.activeUser,
+                appliedDate: new Date().toISOString().slice(0, 10),
+                ...d
+              });
+            });
+            setAppModalOpen(false);
+            showToast("Application logged!");
+          }}
+        />
+      )}
+
+      {metricModalOpen && (
+        <MetricModal
+          defaultDay={curDay.code}
+          onClose={() => setMetricModalOpen(false)}
+          onSave={(m) => {
+            updateState((s) => { s.metrics.push(m); });
+            setMetricModalOpen(false);
+            showToast("Benchmark logged!");
+          }}
+        />
+      )}
+
+      {settingsOpen && (
+        <SettingsModal
+          state={state}
+          onClose={() => setSettingsOpen(false)}
+          onSaveSettings={async (u) => {
+            const nextIdx = u.autoSelectToday ? getAutoDayIndex(u.sprintStartDate) : state.settings.currentDayIndex;
+            updateState((s) => { s.settings = { ...s.settings, ...u, currentDayIndex: nextIdx }; }, false);
+            if (u.supabaseUrl && u.supabaseAnonKey && u.roomId) {
+              const res = await roomRef.current.connect(
+                u.supabaseUrl,
+                u.supabaseAnonKey,
+                u.roomId,
+                { ...state, settings: { ...state.settings, ...u, currentDayIndex: nextIdx } },
+                (remote) => {
+                  suppressRemoteRef.current = true;
+                  setState((prev) => {
+                    const merged = mergeWithDefaults({ ...remote, settings: { ...prev.settings } });
+                    saveLocalState(merged);
+                    return merged;
+                  });
+                  suppressRemoteRef.current = false;
+                },
+                (mode, text) => setSyncStatus({ mode, text })
+              );
+              showToast(res.message);
+            } else {
+              showToast("Schedule & settings saved!");
+            }
+            setSettingsOpen(false);
+          }}
+          onChangePassword={(newHash) => {
+            updateState((s) => { s.settings.passwordHashes[active] = newHash; });
+            showToast(`Updated password for ${PARTNERS[active].name}!`);
+          }}
+          onDisconnect={async () => {
+            await roomRef.current.disconnect();
+            updateState((s) => { s.settings.supabaseUrl = ""; s.settings.supabaseAnonKey = ""; }, false);
+            setSyncStatus({ mode: "local", text: "Local" });
+            showToast("Switched to Local mode");
+            setSettingsOpen(false);
+          }}
+          onExport={() => {
+            const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
+            const a = document.createElement("a");
+            a.href = URL.createObjectURL(blob);
+            a.download = `ai-sprint-hub-${new Date().toISOString().slice(0, 10)}.json`;
+            a.click();
+            showToast("JSON backup exported!");
+          }}
+          onExportICS={() => {
+            const ics = buildSprintICS(state.settings.sprintStartDate, state.settings.teachBackTime);
+            const blob = new Blob([ics], { type: "text/calendar;charset=utf-8" });
+            const a = document.createElement("a");
+            a.href = URL.createObjectURL(blob);
+            a.download = `binit-arman-ai-33-days-${state.settings.sprintStartDate}.ics`;
+            a.click();
+            showToast("33-day calendar (.ics) downloaded! Import into Google Calendar.");
+          }}
+          onImport={(text) => {
+            try {
+              const merged = mergeWithDefaults(JSON.parse(text));
+              setState(merged);
+              saveLocalState(merged);
+              showToast("Backup imported!");
+              setSettingsOpen(false);
+            } catch {
+              showToast("Invalid JSON backup");
+            }
+          }}
+          onReset={() => {
+            if (confirm("Reset all local sprint progress back to P1?")) {
+              const clean = createDefaultState();
+              setState(clean);
+              saveLocalState(clean);
+              showToast("Reset to clean start!");
+              setSettingsOpen(false);
+            }
+          }}
+        />
+      )}
+
+      {/* Toast */}
+      <AnimatePresence>
+        {toastMsg && (
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 10 }}
+            className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl text-sm font-semibold shadow-2xl border border-[var(--border-strong)] bg-[var(--surface-solid)]"
+          >
+            {toastMsg}
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+export default App;

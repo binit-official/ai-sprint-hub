@@ -1,0 +1,273 @@
+export type PartnerId = "binit" | "arman";
+export type ViewId = "today" | "slate" | "projects" | "work" | "doubts" | "teachback" | "roadmap" | "stories" | "jobs";
+export type ProjectStatus = "planned" | "building" | "live" | "resume";
+export type ProjectKind = "project" | "agent";
+
+export interface ProjectStep {
+  id: string;
+  text: string;
+}
+
+export interface ProjectDefinition {
+  id: string;
+  kind: ProjectKind;
+  tier: string;
+  name: string;
+  tagline: string;
+  whyNotGeneric: string;
+  builtOnDays: string;
+  stack: string[];
+  steps: ProjectStep[];
+  resumeBullets: string[];
+}
+
+export interface ProjectUserState {
+  status: ProjectStatus;
+  repoUrl: string;
+  liveUrl: string;
+  impactMetric: string;
+  checks: Record<string, boolean>;
+}
+export type SlateTag = "update" | "blocker" | "idea" | "ping" | "win";
+
+export interface SlateMessage {
+  id: string;
+  author: PartnerId;
+  tag: SlateTag;
+  text: string;
+  code?: string;
+  pinned: boolean;
+  createdAt: string;
+}
+
+export interface SharedSlate {
+  pinnedBoard: string;
+  pinnedUpdatedBy: PartnerId | null;
+  pinnedUpdatedAt: string | null;
+  messages: SlateMessage[];
+}
+export type TaskTag = "core" | "know";
+export type MasteryRating = "pass" | "explain" | "fail" | null;
+export type DoubtStatus = "open" | "replied" | "resolved";
+export type AppStatus = "saved" | "applied" | "oa" | "interview" | "offer" | "rejected";
+
+export interface DayTask {
+  tag: TaskTag;
+  text: string;
+}
+
+export interface StarterQuizItem {
+  question: string;
+  answerNote: string;
+}
+
+export interface ChecklistStep {
+  id: string;
+  tag: TaskTag;
+  title: string;
+  detail: string;
+  estMin?: number;
+}
+
+export interface PracticeDrill {
+  prompt: string;
+  hint: string;
+  answer: string;
+}
+
+export interface InterviewQA {
+  q: string;
+  a: string;
+}
+
+export interface DayPlaybook {
+  folder: string;
+  commands: string[];
+  binitSteps: ChecklistStep[];
+  armanSteps: ChecklistStep[];
+  mergeSteps: ChecklistStep[];
+  drills: PracticeDrill[];
+  interviewQA: InterviewQA[];
+}
+
+export interface DayDefinition {
+  id: string;
+  code: string;
+  phase: string;
+  title: string;
+  bothCore: boolean;
+  swapTest: boolean;
+  milestone: string;
+  picksFirst: "Binit" | "Arman" | "Both";
+  defaultContract: string;
+  binit: DayTask[];
+  arman: DayTask[];
+  merged: string;
+  interviewAngle: string;
+  doneCriteria: string[];
+  docsRef: string;
+  jobAction: string;
+  starterQuiz: StarterQuizItem[];
+}
+
+export interface DailyChecklist {
+  skim: boolean;
+  build: boolean;
+  merge: boolean;
+  teachback: boolean;
+  log: boolean;
+}
+
+export interface ProofEntry {
+  prUrl: string;
+  demoUrl: string;
+  summary: string;
+  bugHit: string;
+  bugFix: string;
+  screenshotDataUrl: string;
+  updatedAt: string;
+}
+
+export interface QuizQuestion {
+  id: string;
+  askedBy: PartnerId;
+  question: string;
+  answerNote: string;
+  sourceDoubtId?: string;
+}
+
+export interface DailyTestAttempt {
+  seed: number;
+  answers: Record<string, string>; // questionId -> typed response
+  grades: Record<string, "correct" | "partial" | "wrong">; // questionId -> grade
+  revealed: Record<string, boolean>;
+  completed: boolean;
+}
+
+export interface DayState {
+  contract: string;
+  contractLocked: boolean;
+  lockedBy: PartnerId | null;
+  checklist: Record<PartnerId, DailyChecklist>;
+  taskChecks: {
+    binit: Record<string, boolean>;
+    arman: Record<string, boolean>;
+    merge: Record<string, boolean>;
+    done: Record<string, boolean>;
+  };
+  partnerVerify: {
+    // Arman verifies Binit's items; Binit verifies Arman's items
+    binit: Record<string, "yes" | "no">;
+    arman: Record<string, "yes" | "no">;
+  };
+  dailyTests: Record<PartnerId, DailyTestAttempt>;
+  proofs: Record<PartnerId, ProofEntry | null>;
+  reviews: Record<PartnerId, { ranLocally: boolean; docsChecked: boolean }>;
+  quiz: {
+    binitScore: number | null;
+    armanScore: number | null;
+    binitReExplain: boolean;
+    armanReExplain: boolean;
+    binitRating: MasteryRating;
+    armanRating: MasteryRating;
+    questions: QuizQuestion[];
+  };
+  notes: Record<PartnerId, string>;
+  swapTest: {
+    binitReimpl: boolean;
+    armanReimpl: boolean;
+  };
+}
+
+export interface DoubtReply {
+  id: string;
+  author: PartnerId;
+  text: string;
+  createdAt: string;
+}
+
+export interface DoubtItem {
+  id: string;
+  dayId: string;
+  topic: string;
+  author: PartnerId;
+  status: DoubtStatus;
+  solo15mDone: boolean;
+  tried: string;
+  code: string;
+  errorLog: string;
+  imageDataUrl: string;
+  savedAsQuiz: boolean;
+  createdAt: string;
+  replies: DoubtReply[];
+}
+
+export interface ReadinessItem {
+  id: string;
+  cat: string;
+  text: string;
+}
+
+export interface ReadinessState {
+  binitVerifiedByArman: boolean;
+  armanVerifiedByBinit: boolean;
+}
+
+export interface MetricSnapshot {
+  id: string;
+  label: string;
+  date: string;
+  recallAtK: number;
+  mrr: number;
+  faithfulness: number;
+  ttftMs: number;
+  tokensPerSec: number;
+  costPer1k: number;
+  notes: string;
+}
+
+export interface JobApplication {
+  id: string;
+  owner: PartnerId;
+  company: string;
+  role: string;
+  url: string;
+  demoSent: boolean;
+  appliedDate: string;
+  status: AppStatus;
+  notes: string;
+}
+
+export interface SprintSettings {
+  activeUser: PartnerId;
+  currentDayIndex: number;
+  sprintStartDate: string; // YYYY-MM-DD (default: 2026-12-25)
+  autoSelectToday: boolean;
+  teachBackTime: string;
+  theme: "dark" | "light";
+  soundEnabled: boolean;
+  supabaseUrl: string;
+  supabaseAnonKey: string;
+  roomId: string;
+  passwordHashes: Record<PartnerId, string>;
+}
+
+export interface SprintState {
+  version: number;
+  updatedAt: string;
+  settings: SprintSettings;
+  day0: Record<PartnerId, Record<string, boolean>>;
+  days: Record<string, DayState>;
+  doubts: DoubtItem[];
+  readiness: Record<string, ReadinessState>;
+  metrics: MetricSnapshot[];
+  applications: JobApplication[];
+  slate: SharedSlate;
+  projects: Record<PartnerId, Record<string, ProjectUserState>>;
+  hiringEdge: Record<PartnerId, Record<string, boolean>>;
+}
+
+export interface SyncStatus {
+  mode: "local" | "syncing" | "live" | "error";
+  text: string;
+}
