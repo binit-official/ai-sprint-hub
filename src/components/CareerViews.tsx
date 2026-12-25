@@ -135,7 +135,22 @@ export function RoadmapView({
                     >
                       <div className="flex items-center justify-between gap-1">
                         <span className="font-mono text-[11px] font-bold text-[var(--text-muted)]">{d.code} · {formatShortDate(state.settings.sprintStartDate, idx)}</span>
-                        <div className="flex gap-1">
+                        <div className="flex gap-1 flex-wrap justify-end">
+                          {(state.breaks || []).some((b) => b.dayId === d.id) && (
+                            <span className="text-[9.5px] font-bold px-1.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300">
+                              {(state.breaks || []).some((b) => b.dayId === d.id && b.mode === "lite") ? "Lite" : "Break"}
+                            </span>
+                          )}
+                          {(state.catchUpQueue || []).some((q) => !q.parkedBonus && q.targetDayId === d.id) && (
+                            <span className="text-[9.5px] font-bold px-1.5 py-0.5 rounded-full bg-sky-500/20 text-sky-300">
+                              +{(state.catchUpQueue || []).filter((q) => !q.parkedBonus && q.targetDayId === d.id).length} CU
+                            </span>
+                          )}
+                          {Object.values(state.swappedTopics || {}).some((sw) => sw.dayId === d.id) && (
+                            <span className="text-[9.5px] font-bold px-1.5 py-0.5 rounded-full" style={{ background: "var(--arman-soft)", color: "var(--arman)" }}>
+                              ⇄
+                            </span>
+                          )}
                           {d.bothCore && <span className="text-[9.5px] font-bold px-1.5 py-0.5 rounded-full" style={{ background: "var(--rose-soft)", color: "var(--rose)" }}>Core</span>}
                           {d.swapTest && <span className="text-[9.5px] font-bold px-1.5 py-0.5 rounded-full" style={{ background: "var(--amber-soft)", color: "var(--amber)" }}>Swap</span>}
                           {d.id === "D21" && <span className="text-[9.5px] font-bold px-1.5 py-0.5 rounded-full text-white" style={{ background: "linear-gradient(135deg,#0ea5e9,#8b5cf6)" }}>Launch</span>}

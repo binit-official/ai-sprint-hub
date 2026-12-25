@@ -252,7 +252,68 @@ export interface SprintSettings {
   passwordHashes: Record<PartnerId, string>;
 }
 
-export type ActivityKind = "online" | "status" | "topic" | "program" | "milestone" | "verify" | "proof" | "doubt" | "slate" | "test";
+export type ActivityKind = "online" | "status" | "topic" | "program" | "milestone" | "verify" | "proof" | "doubt" | "slate" | "test" | "break" | "swap";
+
+export type DayBreakMode = "solo" | "joint" | "lite";
+
+export interface DayBreakRecord {
+  id: string;
+  dayId: string;
+  mode: DayBreakMode;
+  by: PartnerId;
+  reason: string;
+  splitDays?: number;
+  createdAt: string;
+}
+
+export type CatchUpItemKind = "topic" | "program";
+
+export interface CatchUpItem {
+  id: string;
+  sourceDayId: string;
+  sourceDayIdx: number;
+  itemKey: string;
+  kind: CatchUpItemKind;
+  title: string;
+  tag: TaskTag;
+  owner: PartnerId;
+  checkOwner: PartnerId;
+  targetDayId: string;
+  seqOrder: number;
+  parkedBonus: boolean;
+  createdAt: string;
+}
+
+export interface SwapItemRef {
+  sourceDayId: string;
+  topicKey: string;
+  originalOwner: PartnerId;
+  title: string;
+  tag: TaskTag;
+}
+
+export interface SwapRequest {
+  id: string;
+  from: PartnerId;
+  to: PartnerId;
+  mode: "swap" | "takeover";
+  giveItem?: SwapItemRef;
+  takeItem: SwapItemRef;
+  note: string;
+  status: "pending" | "accepted" | "declined" | "cancelled" | "reverted";
+  createdAt: string;
+  resolvedAt?: string;
+}
+
+export interface SwappedTopicEntry {
+  owner: PartnerId;
+  originalOwner: PartnerId;
+  swapId: string;
+  title: string;
+  tag: TaskTag;
+  dayId: string;
+  topicKey: string;
+}
 
 export interface ActivityLogEntry {
   id: string;
@@ -278,6 +339,10 @@ export interface SprintState {
   applications: JobApplication[];
   slate: SharedSlate;
   activityLog?: ActivityLogEntry[];
+  breaks?: DayBreakRecord[];
+  catchUpQueue?: CatchUpItem[];
+  swapRequests?: SwapRequest[];
+  swappedTopics?: Record<string, SwappedTopicEntry>;
   projects: Record<PartnerId, Record<string, ProjectUserState>>;
   hiringEdge: Record<PartnerId, Record<string, boolean>>;
   vscodeChecks: Record<PartnerId, Record<string, boolean>>;

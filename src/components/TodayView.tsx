@@ -3,6 +3,7 @@ import { motion } from "framer-motion";
 import confetti from "canvas-confetti";
 import {
   AlertTriangle,
+  ArrowLeftRight,
   BookOpen,
   Briefcase,
   Calendar,
@@ -11,6 +12,7 @@ import {
   ChevronDown,
   Circle,
   Code2,
+  Coffee,
   Copy,
   Eye,
   EyeOff,
@@ -31,6 +33,19 @@ import { DAILY_STEPS, DAY0_CHECKLIST, DAYS, PARTNERS } from "../data/curriculum"
 import { PLAYBOOKS } from "../data/playbooks";
 import { formatFullDate, isSprintBeforeStart } from "../lib/dates";
 import { buildDailyTestBank } from "../lib/testBank";
+import {
+  getEffectiveDayTopics,
+  getFlowSummary,
+  getSwappedAwayTopics,
+  swapSlotKeyOf
+} from "../lib/sprintFlow";
+import {
+  ActiveBreakBanner,
+  BreakControlModal,
+  CatchUpStrip,
+  PendingSwapsBanner,
+  SwapModal
+} from "./FlowWidgets";
 import type { ChecklistStep, DayDefinition, PartnerId, SprintState, ViewId } from "../types";
 import type { LiveEvent } from "../lib/presence";
 
@@ -62,6 +77,8 @@ export function TodayView({
   const [openHints, setOpenHints] = useState<Record<string, boolean>>({});
   const [openAnswers, setOpenAnswers] = useState<Record<string, boolean>>({});
   const [openQA, setOpenQA] = useState<Record<string, boolean>>({});
+  const [breakModalOpen, setBreakModalOpen] = useState(false);
+  const [swapModalCtx, setSwapModalCtx] = useState<{ open: boolean; topicKey?: string; owner?: PartnerId }>({ open: false });
 
   const ds = state.days[dayDef.id];
   const playbook = PLAYBOOKS[dayDef.id];
@@ -69,6 +86,8 @@ export function TodayView({
   const curIdx = DAYS.findIndex((d) => d.id === dayDef.id);
   const fullDate = formatFullDate(state.settings.sprintStartDate, curIdx);
   const beforeStart = isSprintBeforeStart(state.settings.sprintStartDate);
+  const curDayBreaks = (state.breaks || []).filter((b) => b.dayId === dayDef.id);
+  const flowSummary = getFlowSummary(state);
 
   // Unified "BOTH DO EVERY PROGRAM" list — combines every single task from the day!
   const allPrograms: (ChecklistStep & { lead: PartnerId })[] = [
@@ -104,12 +123,15 @@ export function TodayView({
     });
   });
 
-  // Streak
+  // Streak (break/lite days keep streak safe without shifting calendar dates!)
+  const breakDayIds = new Set((state.breaks || []).map((b) => b.dayId));
   let streak = 0;
   for (let i = curIdx; i >= 0; i--) {
-    const d = state.days[DAYS[i].id];
+    const dayObj = DAYS[i];
+    const d = state.days[dayObj.id];
     const done = DAILY_STEPS.every((st) => d.checklist.binit[st.id] || d.checklist.arman[st.id]);
-    if (done) streak++;
+    const isBreak = breakDayIds.has(dayObj.id);
+    if (done || isBreak) streak++;
     else if (i < curIdx) break;
   }
 
@@ -178,31 +200,55 @@ export function TodayView({
     onToast(msg);
   };
 
-  const togglePartnerVerify = (owner: PartnerId, stepId: string, val: "yes" | "no") => {
-    const reviewer = owner === "binit" ? "arman" : "binit";
-    if (active !== reviewer) {
-      onToast(`Switch to ${PARTNERS[reviewer].name} in the sidebar to verify ${PARTNERS[owner].name}'s item!`);
+  const togglePartnerVerify = (checkOwner: PartnerId, verifier: PartnerId, stepId: string, val: "yes" | "no") => {
+    if (active !== verifier) {
+      onToast(`Switch to ${PARTNERS[verifier].name} in the sidebar to verify this item!`);
       return;
     }
-    const prevVal = ds.partnerVerify[owner][stepId];
+    const prevVal = ds.partnerVerify[checkOwner][stepId];
     const nextVal = prevVal === val ? undefined : val;
     const allVerifiedAfter =
       nextVal === "yes" &&
-      allPrograms.every((p) => (p.id === stepId ? true : ds.partnerVerify[owner][p.id] === "yes"));
+      allPrograms.every((p) => (p.id === stepId ? true : ds.partnerVerify[checkOwner][p.id] === "yes"));
     onUpdate((s) => {
-      const pv = s.days[dayDef.id].partnerVerify[owner];
+      const pv = s.days[dayDef.id].partnerVerify[checkOwner];
       if (nextVal === undefined) delete pv[stepId];
       else pv[stepId] = nextVal;
     });
     if (nextVal === "yes") {
-      onEmitLive?.("verify", `✓ ${PARTNERS[reviewer].name} marked Understood!`, `Verified your topic on ${dayDef.code}.`, "today");
+      onEmitLive?.("verify", `✓ ${PARTNERS[verifier].name} marked Understood!`, `Verified your topic on ${dayDef.code}.`, "today");
       if (allVerifiedAfter) {
         confetti({ particleCount: 70, spread: 75, origin: { y: 0.6 } });
-        onToast(`${PARTNERS[reviewer].name} verified 100% of ${PARTNERS[owner].name}'s items as Understood!`);
+        onToast(`${PARTNERS[verifier].name} verified 100% of items as Understood!`);
       }
     } else if (nextVal === "no") {
-      onEmitLive?.("verify", `✗ ${PARTNERS[reviewer].name}: Not Yet`, `Flagged a ${dayDef.code} topic for quick re-explanation.`, "today");
+      onEmitLive?.("verify", `✗ ${PARTNERS[verifier].name}: Not Yet`, `Flagged a ${dayDef.code} topic for quick re-explanation.`, "today");
     }
+  };
+
+  const revertSwap = (swapId: string) => {
+    onUpdate((s) => {
+      const req = (s.swapRequests || []).find((r) => r.id === swapId);
+      if (req) {
+        req.status = "reverted";
+        req.resolvedAt = new Date().toISOString();
+      }
+      if (s.swappedTopics) {
+        for (const k of Object.keys(s.swappedTopics)) {
+          if (s.swappedTopics[k].swapId === swapId) {
+            const orig = s.swappedTopics[k];
+            for (const q of s.catchUpQueue || []) {
+              if (q.sourceDayId === orig.dayId && q.itemKey === orig.topicKey && q.checkOwner === orig.originalOwner) {
+                q.owner = orig.originalOwner;
+              }
+            }
+            delete s.swappedTopics[k];
+          }
+        }
+      }
+    });
+    onEmitLive?.("swap", `↩ ${PARTNERS[active].name} reverted a swap`, `Topics restored to original owners on ${dayDef.code}.`, "today");
+    onToast("Swap reverted to original owners.");
   };
 
   const pinnedSlateMsgs = state.slate.messages.filter((m) => m.pinned);
@@ -211,14 +257,15 @@ export function TodayView({
     const isB = pid === "binit";
     const isOwner = pid === active;
     const reviewer: PartnerId = isB ? "arman" : "binit";
-    const canVerify = active === reviewer;
+    const canVerifyColumn = active === reviewer;
     const accent = isB ? "var(--binit)" : "var(--arman)";
     const soft = isB ? "var(--binit-soft)" : "var(--arman-soft)";
     const border = isB ? "var(--binit-border)" : "var(--arman-border)";
-    const topics = dayDef[pid];
-    const tDone = topics.filter((_, i) => ds.taskChecks[pid][`topic_${i}`]).length;
-    const tYes = topics.filter((_, i) => ds.partnerVerify[pid][`topic_${i}`] === "yes").length;
-    const tNo = topics.filter((_, i) => ds.partnerVerify[pid][`topic_${i}`] === "no").length;
+    const topics = getEffectiveDayTopics(dayDef, state.swappedTopics, pid);
+    const swappedAway = getSwappedAwayTopics(dayDef, state.swappedTopics, pid);
+    const tDone = topics.filter((tp) => ds.taskChecks[tp.checkOwner]?.[tp.topicKey]).length;
+    const tYes = topics.filter((tp) => ds.partnerVerify[tp.checkOwner]?.[tp.topicKey] === "yes").length;
+    const tNo = topics.filter((tp) => ds.partnerVerify[tp.checkOwner]?.[tp.topicKey] === "no").length;
     const pct = topics.length ? Math.round((tDone / topics.length) * 100) : 0;
     const proof = ds.proofs[pid];
 
@@ -267,23 +314,24 @@ export function TodayView({
 
         {/* Reviewer / Owner Hint */}
         <div className="text-[11px] px-2.5 py-1.5 rounded-lg bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text-muted)]">
-          {canVerify ? (
+          {canVerifyColumn ? (
             <span><strong style={{ color: "var(--green)" }}>Peer Review:</strong> Mark each topic <b>✓ Understood</b> or <b>✗ Not Yet</b> after {PARTNERS[pid].name} explains it.</span>
           ) : (
-            <span><strong style={{ color: accent }}>Topics Only:</strong> Check off what you explain &amp; lead. Programs live once below!</span>
+            <span><strong style={{ color: accent }}>Topics Only:</strong> Check off what you explain &amp; lead. Use <b>⇄ Swap</b> anytime (mutual OK).</span>
           )}
         </div>
 
         {/* Topics ONLY (No repeated programs!) */}
         <div className="space-y-2">
-          {topics.map((tp, idx) => {
-            const tid = `topic_${idx}`;
-            const checked = Boolean(ds.taskChecks[pid][tid]);
-            const v = ds.partnerVerify[pid][tid];
+          {topics.map((tp) => {
+            const tid = tp.topicKey;
+            const checked = Boolean(ds.taskChecks[tp.checkOwner]?.[tid]);
+            const v = ds.partnerVerify[tp.checkOwner]?.[tid];
             const fullyVerified = checked && v === "yes";
+            const canVerifyThis = active === tp.verifier;
             return (
               <div
-                key={`${pid}-${tid}`}
+                key={swapSlotKeyOf(tp.dayId, tp.originalOwner, tid)}
                 className="surface-inset px-3 py-2.5 space-y-2 transition"
                 style={
                   v === "no"
@@ -292,16 +340,18 @@ export function TodayView({
                       ? { background: "var(--green-soft)", borderColor: "rgba(52,211,153,0.45)" }
                       : checked
                         ? { background: soft, borderColor: border }
-                        : undefined
+                        : tp.isSwapped
+                          ? { borderColor: "var(--arman-border)" }
+                          : undefined
                 }
               >
                 <button
                   disabled={!isOwner}
                   title={isOwner ? "Toggle topic done" : `Read-only — only ${PARTNERS[pid].name} can check`}
                   onClick={() => {
-                    const willCheck = !ds.taskChecks[pid][tid];
+                    const willCheck = !ds.taskChecks[tp.checkOwner]?.[tid];
                     onUpdate((s) => {
-                      const d = s.days[dayDef.id].taskChecks[pid];
+                      const d = s.days[dayDef.id].taskChecks[tp.checkOwner];
                       d[tid] = !d[tid];
                     });
                     if (willCheck) {
@@ -318,7 +368,7 @@ export function TodayView({
                     )}
                   </span>
                   <span className="flex-1 min-w-0">
-                    <span className="inline-flex items-center gap-1.5 mr-1.5">
+                    <span className="inline-flex items-center gap-1.5 mr-1.5 flex-wrap">
                       <span
                         className="text-[9px] font-bold px-1.5 py-0.5 rounded-full"
                         style={{
@@ -328,6 +378,15 @@ export function TodayView({
                       >
                         {tp.tag === "core" ? "CORE" : "KNOW"}
                       </span>
+                      {tp.isSwapped && (
+                        <span
+                          className="inline-flex items-center gap-0.5 text-[9px] font-bold px-1.5 py-0.5 rounded-full"
+                          style={{ background: "var(--arman-soft)", color: "var(--arman)" }}
+                          title={`Mutual swap · Originally ${PARTNERS[tp.originalOwner].name}'s`}
+                        >
+                          <ArrowLeftRight className="w-2.5 h-2.5" /> From {PARTNERS[tp.originalOwner].name}
+                        </span>
+                      )}
                     </span>
                     <span className={`text-[13px] font-medium leading-snug ${fullyVerified ? "line-through opacity-75" : ""}`}>
                       {tp.text}
@@ -338,17 +397,33 @@ export function TodayView({
                 <div className="flex items-center justify-between gap-2 pl-6 pt-1.5 border-t border-[var(--border)] flex-wrap">
                   <span className="text-[10.5px] font-semibold text-[var(--text-faint)]">
                     {v === "yes" ? (
-                      <span style={{ color: "var(--green)" }}>✓ {PARTNERS[reviewer].name} understood!</span>
+                      <span style={{ color: "var(--green)" }}>✓ {PARTNERS[tp.verifier].name} understood!</span>
                     ) : v === "no" ? (
-                      <span style={{ color: "var(--rose)" }}>✗ {PARTNERS[reviewer].name}: Not yet</span>
+                      <span style={{ color: "var(--rose)" }}>✗ {PARTNERS[tp.verifier].name}: Not yet</span>
                     ) : (
-                      <span>{PARTNERS[reviewer].name}&apos;s check:</span>
+                      <span>{PARTNERS[tp.verifier].name}&apos;s check:</span>
                     )}
                   </span>
-                  <div className="flex items-center gap-1">
+                  <div className="flex items-center gap-1 flex-wrap">
                     <button
-                      disabled={!canVerify}
-                      onClick={() => togglePartnerVerify(pid, tid, "yes")}
+                      onClick={() => setSwapModalCtx({ open: true, topicKey: tid, owner: pid })}
+                      className="inline-flex items-center gap-0.5 px-1.5 py-1 rounded-md text-[10px] font-bold cursor-pointer border border-[var(--border)] bg-[var(--bg-elev)] text-[var(--text-muted)] hover:text-[var(--arman)] hover:border-[var(--arman-border)] transition"
+                      title={`Propose mutual swap for this topic`}
+                    >
+                      <ArrowLeftRight className="w-2.5 h-2.5" /> Swap
+                    </button>
+                    {tp.isSwapped && tp.swapId && (
+                      <button
+                        onClick={() => revertSwap(tp.swapId!)}
+                        className="px-1.5 py-1 rounded-md text-[10px] font-bold cursor-pointer border border-[var(--border)] bg-[var(--bg-elev)] text-[var(--text-faint)] hover:text-amber-400"
+                        title="Revert swap back to original owners"
+                      >
+                        ↩ Revert
+                      </button>
+                    )}
+                    <button
+                      disabled={!canVerifyThis}
+                      onClick={() => togglePartnerVerify(tp.checkOwner, tp.verifier, tid, "yes")}
                       className="px-2 py-1 rounded-md text-[10.5px] font-bold cursor-pointer border transition disabled:opacity-45 disabled:cursor-not-allowed"
                       style={{
                         background: v === "yes" ? "var(--green)" : "var(--bg-elev)",
@@ -359,8 +434,8 @@ export function TodayView({
                       ✓ Understood
                     </button>
                     <button
-                      disabled={!canVerify}
-                      onClick={() => togglePartnerVerify(pid, tid, "no")}
+                      disabled={!canVerifyThis}
+                      onClick={() => togglePartnerVerify(tp.checkOwner, tp.verifier, tid, "no")}
                       className="px-2 py-1 rounded-md text-[10.5px] font-bold cursor-pointer border transition disabled:opacity-45 disabled:cursor-not-allowed"
                       style={{
                         background: v === "no" ? "var(--rose)" : "var(--bg-elev)",
@@ -375,6 +450,19 @@ export function TodayView({
               </div>
             );
           })}
+
+          {swappedAway.length > 0 && (
+            <div className="rounded-lg px-2.5 py-2 text-[11px] bg-[var(--surface-2)] border border-dashed border-[var(--arman-border)] text-[var(--text-muted)] space-y-1">
+              <div className="font-bold text-[10.5px]" style={{ color: "var(--arman)" }}>
+                ⇄ Hear at Teach-Back (avoid interview blind spots!):
+              </div>
+              {swappedAway.map((sa) => (
+                <div key={sa.topicKey} className="truncate">
+                  • <b>{PARTNERS[sa.newOwner].name}</b> covers: {sa.text}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Partner 5-Block Rhythm Chips */}
@@ -562,6 +650,30 @@ export function TodayView({
             >
               <HelpCircle className="w-4 h-4" /> Doubt
             </button>
+            <button
+              onClick={() => setBreakModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl text-sm font-semibold bg-[var(--surface-2)] hover:bg-[var(--surface-hover)] border border-[var(--border-strong)] cursor-pointer transition"
+              title="Take a Solo Break, Joint Break, or Lite Mode — splits leftovers in sequence without moving Jan 26!"
+            >
+              <Coffee className="w-4 h-4 text-amber-400" /> Break / Lite
+              {flowSummary.totalBreaks > 0 && (
+                <span className="text-[10.5px] font-mono px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-400">
+                  {flowSummary.totalBreaks}
+                </span>
+              )}
+            </button>
+            <button
+              onClick={() => setSwapModalCtx({ open: true })}
+              className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl text-sm font-semibold bg-[var(--surface-2)] hover:bg-[var(--surface-hover)] border border-[var(--border-strong)] cursor-pointer transition"
+              title="Propose a mutual task swap or take-over with your partner"
+            >
+              <ArrowLeftRight className="w-4 h-4 text-violet-400" /> Swap Task
+              {flowSummary.pendingSwaps > 0 && (
+                <span className="text-[10.5px] font-mono px-1.5 py-0.5 rounded-full bg-violet-500/20 text-violet-300">
+                  {flowSummary.pendingSwaps}
+                </span>
+              )}
+            </button>
           </div>
         </div>
 
@@ -597,6 +709,38 @@ export function TodayView({
           </div>
         </div>
       </motion.section>
+
+      {/* Active Break / Lite Mode Banner */}
+      <ActiveBreakBanner
+        records={curDayBreaks}
+        sprintStartDate={state.settings.sprintStartDate}
+        activeUser={active}
+        onRemove={(recId) => {
+          onUpdate((s) => {
+            s.breaks = (s.breaks || []).filter((b) => b.id !== recId);
+          });
+          onToast("Break marker removed (queued catch-up items remain safe).");
+        }}
+        onLeaveSummary={() => onNavigate("slate")}
+      />
+
+      {/* Pending Mutual Swaps Banner */}
+      <PendingSwapsBanner
+        state={state}
+        onUpdate={onUpdate}
+        onToast={onToast}
+        onEmitLive={onEmitLive}
+      />
+
+      {/* Sequential Catch-Up Queue + Bonus Shelf */}
+      <CatchUpStrip
+        state={state}
+        curDayDef={dayDef}
+        curDayIdx={curIdx}
+        onUpdate={onUpdate}
+        onToast={onToast}
+        onEmitLive={onEmitLive}
+      />
 
       {/* Day 0 Setup */}
       {(curIdx === 0 || day0Done < DAY0_CHECKLIST.length) && (
@@ -1026,6 +1170,33 @@ export function TodayView({
             );
           })}
         </section>
+      )}
+
+      {/* Break / Lite Day Control Modal */}
+      {breakModalOpen && (
+        <BreakControlModal
+          state={state}
+          dayDef={dayDef}
+          dayIdx={curIdx}
+          onClose={() => setBreakModalOpen(false)}
+          onUpdate={onUpdate}
+          onToast={onToast}
+          onEmitLive={onEmitLive}
+        />
+      )}
+
+      {/* Mutual Task Swap Modal */}
+      {swapModalCtx.open && (
+        <SwapModal
+          state={state}
+          dayDef={dayDef}
+          defaultTargetTopicKey={swapModalCtx.topicKey}
+          defaultTargetOwner={swapModalCtx.owner}
+          onClose={() => setSwapModalCtx({ open: false })}
+          onUpdate={onUpdate}
+          onToast={onToast}
+          onEmitLive={onEmitLive}
+        />
       )}
     </div>
   );

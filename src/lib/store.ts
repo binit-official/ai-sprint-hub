@@ -114,6 +114,10 @@ export function createDefaultState(): SprintState {
       messages: []
     },
     activityLog: [],
+    breaks: [],
+    catchUpQueue: [],
+    swapRequests: [],
+    swappedTopics: {},
     projects: {
       binit: emptyProjMap(),
       arman: emptyProjMap()
@@ -171,6 +175,10 @@ export function mergeWithDefaults(loaded: Partial<SprintState> | null | undefine
       messages: Array.isArray(loaded.slate?.messages) ? loaded.slate!.messages : []
     },
     activityLog: Array.isArray(loaded.activityLog) ? loaded.activityLog : [],
+    breaks: Array.isArray(loaded.breaks) ? loaded.breaks : [],
+    catchUpQueue: Array.isArray(loaded.catchUpQueue) ? loaded.catchUpQueue : [],
+    swapRequests: Array.isArray(loaded.swapRequests) ? loaded.swapRequests : [],
+    swappedTopics: loaded.swappedTopics && typeof loaded.swappedTopics === "object" ? loaded.swappedTopics : {},
     projects: {
       binit: { ...base.projects.binit, ...(loaded.projects?.binit || {}) },
       arman: { ...base.projects.arman, ...(loaded.projects?.arman || {}) }
@@ -331,6 +339,10 @@ export class RealtimeRoom {
       applications: state.applications,
       slate: state.slate,
       activityLog: state.activityLog || [],
+      breaks: state.breaks || [],
+      catchUpQueue: state.catchUpQueue || [],
+      swapRequests: state.swapRequests || [],
+      swappedTopics: state.swappedTopics || {},
       projects: state.projects,
       hiringEdge: state.hiringEdge,
       vscodeChecks: state.vscodeChecks,

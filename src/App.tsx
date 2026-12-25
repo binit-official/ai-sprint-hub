@@ -237,6 +237,8 @@ export function App() {
       if (
         document.hidden ||
         ev.kind === "slate" ||
+        ev.kind === "break" ||
+        ev.kind === "swap" ||
         ev.kind === "milestone" ||
         ev.kind === "test" ||
         ev.kind === "doubt" ||
@@ -367,7 +369,7 @@ export function App() {
     saveSeenEventIds(sessionUser, seenIdsRef.current);
 
     // Pop up at most the 2 newest recent items (prevents popup floods after being offline for days)
-    const highPriorityKinds = new Set(["slate", "doubt", "proof", "test", "milestone", "verify", "status"]);
+    const highPriorityKinds = new Set(["slate", "break", "swap", "doubt", "proof", "test", "milestone", "verify", "status"]);
     const toPopup = unseenPartner
       .filter((ev) => {
         const ageMs = now - new Date(ev.createdAt).getTime();
