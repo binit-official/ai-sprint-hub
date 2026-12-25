@@ -17,6 +17,7 @@ export interface LiveEvent {
   kind: "online" | "status" | "topic" | "program" | "milestone" | "verify" | "proof" | "doubt" | "slate" | "test";
   title: string;
   detail: string;
+  count?: number; // For smart-batched pop-ups (e.g., 3 programs checked rapidly)
   createdAt: string;
 }
 
@@ -29,6 +30,56 @@ export const STATUS_META: Record<StudyStatus, { label: string; emoji: string; co
   idle: { label: "Away", emoji: "🌙", color: "#94a3b8", bg: "rgba(148,163,184,0.14)" }
 };
 
+// Smart anti-spam cooldowns (ms)
+export const ONLINE_COOLDOWN_MS = 5 * 60 * 1000;   // 5 min: opening/refreshing 10x in 2 min => ONLY 1 pop-up!
+export const STATUS_COOLDOWN_MS = 45 * 1000;       // 45s between casual status pop-ups
+export const CALL_COOLDOWN_MS = 20 * 1000;         // 20s for urgent "Ready for Call" pings
+export const BATCH_WINDOW_MS = 6 * 1000;           // 6s: rapid checks merge into ONE pop-up!
+
+export function canEmitOnlineNow(me: PartnerId): boolean {
+  try {
+    const key = `ai_sprint_last_online_emit_${me}`;
+    const last = Number(localStorage.getItem(key) || "0");
+    if (Date.now() - last < ONLINE_COOLDOWN_MS) return false;
+    localStorage.setItem(key, String(Date.now()));
+    return true;
+  } catch {
+    return true;
+  }
+}
+
+export function getNotificationPermission(): NotificationPermission | "unsupported" {
+  if (typeof window === "undefined" || !("Notification" in window)) return "unsupported";
+  return Notification.permission;
+}
+
+export async function requestDesktopNotifications(): Promise<NotificationPermission | "unsupported"> {
+  if (typeof window === "undefined" || !("Notification" in window)) return "unsupported";
+  if (Notification.permission === "granted") return "granted";
+  try {
+    return await Notification.requestPermission();
+  } catch {
+    return "denied";
+  }
+}
+
+/** Shows a real OS-level desktop pop-up (great when coding inside VS Code!) */
+export function showDesktopPopup(ev: LiveEvent) {
+  if (typeof window === "undefined" || !("Notification" in window)) return;
+  if (Notification.permission !== "granted") return;
+  try {
+    const n = new Notification(ev.title, {
+      body: ev.detail,
+      icon: "/favicon.svg",
+      tag: `${ev.from}-${ev.kind}` // Replaces rapid duplicates instead of stacking 10 OS alerts!
+    });
+    n.onclick = () => {
+      window.focus();
+      n.close();
+    };
+  } catch { /* noop */ }
+}
+
 export function playNotifyChime(enabled: boolean) {
   if (!enabled) return;
   try {
@@ -36,8 +87,8 @@ export function playNotifyChime(enabled: boolean) {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = "sine";
-    osc.frequency.setValueAtTime(587.33, ctx.currentTime); // D5
-    osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.12); // A5
+    osc.frequency.setValueAtTime(587.33, ctx.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.12);
     gain.gain.setValueAtTime(0.06, ctx.currentTime);
     gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.28);
     osc.connect(gain);
@@ -60,17 +111,39 @@ export class LiveCoStudyHub {
   private onPresence: ((others: Partial<Record<PartnerId, PresenceInfo>>) => void) | null = null;
   private onEvent: ((ev: LiveEvent) => void) | null = null;
   private seenIds = new Set<string>();
+  private lastByBucket = new Map<string, number>();
   private lastPresence: PresenceInfo | null = null;
   private subscribed = false;
 
-  private deliverEvent(ev: LiveEvent) {
-    if (!ev || !ev.id || this.seenIds.has(ev.id)) return;
+  private shouldDeliver(ev: LiveEvent): boolean {
+    if (!ev || !ev.id || this.seenIds.has(ev.id)) return false;
     this.seenIds.add(ev.id);
-    if (this.seenIds.size > 120) {
+    if (this.seenIds.size > 150) {
       const first = this.seenIds.values().next().value;
       if (first) this.seenIds.delete(first);
     }
-    if (ev.from === this.me) return; // Don't pop up own actions
+    if (ev.from === this.me) return false;
+
+    const now = Date.now();
+    // Receiver-side anti-spam guard for open/close/refresh bursts
+    if (ev.kind === "online") {
+      const k = `${ev.from}:online`;
+      const prev = this.lastByBucket.get(k) || 0;
+      if (now - prev < ONLINE_COOLDOWN_MS) return false;
+      this.lastByBucket.set(k, now);
+    } else if (ev.kind === "status") {
+      const isCall = ev.title.toLowerCase().includes("call");
+      const k = `${ev.from}:${isCall ? "call" : "status"}`;
+      const prev = this.lastByBucket.get(k) || 0;
+      const limit = isCall ? CALL_COOLDOWN_MS : STATUS_COOLDOWN_MS;
+      if (now - prev < limit) return false;
+      this.lastByBucket.set(k, now);
+    }
+    return true;
+  }
+
+  private deliverEvent(ev: LiveEvent) {
+    if (!this.shouldDeliver(ev)) return;
     this.onEvent?.(ev);
   }
 
@@ -90,7 +163,6 @@ export class LiveCoStudyHub {
     this.onPresence = onPresence;
     this.onEvent = onEvent;
 
-    // 1) Local same-browser tab sync
     try {
       this.bc = new BroadcastChannel(`ai-sprint-live-${roomId}`);
       this.bc.onmessage = (e) => {
@@ -104,7 +176,6 @@ export class LiveCoStudyHub {
       this.bc.postMessage({ type: "presence", payload: initialPresence });
     } catch { /* noop */ }
 
-    // 2) Cross-device Supabase Realtime Presence + Broadcast
     if (client && roomId) {
       this.client = client;
       this.channel = client.channel(`presence:${roomId}`, {
@@ -130,10 +201,12 @@ export class LiveCoStudyHub {
           if (status === "SUBSCRIBED" && this.channel && this.lastPresence) {
             this.subscribed = true;
             try { await this.channel.track(this.lastPresence); } catch { /* noop */ }
-            if (onlineAnnouncement) this.emit(onlineAnnouncement);
+            if (onlineAnnouncement && canEmitOnlineNow(me)) {
+              this.emit(onlineAnnouncement);
+            }
           }
         });
-    } else if (onlineAnnouncement) {
+    } else if (onlineAnnouncement && canEmitOnlineNow(me)) {
       this.emit(onlineAnnouncement);
     }
   }
@@ -141,7 +214,7 @@ export class LiveCoStudyHub {
   updatePresence(info: PresenceInfo) {
     this.lastPresence = info;
     try { this.bc?.postMessage({ type: "presence", payload: info }); } catch { /* noop */ }
-    if (this.channel) {
+    if (this.channel && this.subscribed) {
       this.channel.track(info).catch(() => {});
     }
   }

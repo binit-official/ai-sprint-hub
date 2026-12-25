@@ -43,7 +43,18 @@ import { JobsView, RoadmapView, StoriesView } from "./components/CareerViews";
 import { CommandPalette } from "./components/CommandPalette";
 import { AppModal, DoubtModal, MetricModal, ProofModal, SettingsModal } from "./components/Modals";
 import { ActivityBellButton, LivePopupStack, MyStatusSelector, PartnerPresencePill } from "./components/LiveBanner";
-import { LiveCoStudyHub, playNotifyChime, STATUS_META, type LiveEvent, type PresenceInfo, type StudyStatus } from "./lib/presence";
+import {
+  BATCH_WINDOW_MS,
+  getNotificationPermission,
+  LiveCoStudyHub,
+  playNotifyChime,
+  requestDesktopNotifications,
+  showDesktopPopup,
+  STATUS_META,
+  type LiveEvent,
+  type PresenceInfo,
+  type StudyStatus
+} from "./lib/presence";
 
 export function App() {
   const [state, setState] = useState<SprintState>(() => loadLocalState());
@@ -71,6 +82,7 @@ export function App() {
   const [livePopups, setLivePopups] = useState<LiveEvent[]>([]);
   const [liveHistory, setLiveHistory] = useState<LiveEvent[]>([]);
   const [bellOpen, setBellOpen] = useState(false);
+  const [desktopPerm, setDesktopPerm] = useState<NotificationPermission | "unsupported">(() => getNotificationPermission());
   const soundEnabledRef = useRef(state.settings.soundEnabled);
   soundEnabledRef.current = state.settings.soundEnabled;
 
@@ -80,9 +92,63 @@ export function App() {
   }, [sessionUser]);
 
   const handleIncomingLive = useCallback((ev: LiveEvent) => {
-    playNotifyChime(soundEnabledRef.current);
-    setLiveHistory((prev) => [ev, ...prev].slice(0, 30));
-    setLivePopups((prev) => [ev, ...prev].slice(0, 3));
+    const canBatch = ev.kind === "topic" || ev.kind === "program";
+    const now = Date.now();
+
+    // Update history + floating pop-up cards (smartly coalesce rapid topic/program bursts!)
+    let mergedAsBatch = false;
+    setLivePopups((prev) => {
+      if (canBatch) {
+        const idx = prev.findIndex(
+          (x) => x.from === ev.from && x.kind === ev.kind && now - new Date(x.createdAt).getTime() < BATCH_WINDOW_MS
+        );
+        if (idx >= 0) {
+          mergedAsBatch = true;
+          const existing = prev[idx];
+          const nextCount = (existing.count || 1) + 1;
+          const updated: LiveEvent = {
+            ...existing,
+            title:
+              ev.kind === "program"
+                ? `💻 ${PARTNERS[ev.from].name} completed ${nextCount} programs`
+                : `✅ ${PARTNERS[ev.from].name} covered ${nextCount} topics`,
+            detail: `Latest: ${ev.detail}`,
+            count: nextCount,
+            createdAt: ev.createdAt
+          };
+          const copy = [...prev];
+          copy[idx] = updated;
+          return copy;
+        }
+      }
+      return [ev, ...prev].slice(0, 3);
+    });
+
+    setLiveHistory((prev) => {
+      if (canBatch && prev.length > 0 && prev[0].from === ev.from && prev[0].kind === ev.kind && now - new Date(prev[0].createdAt).getTime() < BATCH_WINDOW_MS) {
+        const nextCount = (prev[0].count || 1) + 1;
+        return [{
+          ...prev[0],
+          title:
+            ev.kind === "program"
+              ? `💻 ${PARTNERS[ev.from].name} completed ${nextCount} programs`
+              : `✅ ${PARTNERS[ev.from].name} covered ${nextCount} topics`,
+          detail: `Latest: ${ev.detail}`,
+          count: nextCount,
+          createdAt: ev.createdAt
+        }, ...prev.slice(1)];
+      }
+      return [ev, ...prev].slice(0, 30);
+    });
+
+    // Only chime + trigger OS pop-up on fresh events (not batched rapid ticks!)
+    if (!mergedAsBatch) {
+      playNotifyChime(soundEnabledRef.current);
+      if (document.hidden || ev.kind === "milestone" || ev.kind === "test" || ev.kind === "doubt" || (ev.kind === "status" && ev.title.toLowerCase().includes("call"))) {
+        showDesktopPopup(ev);
+      }
+    }
+
     window.setTimeout(() => {
       setLivePopups((prev) => prev.filter((x) => x.id !== ev.id));
     }, 6500);
@@ -341,12 +407,6 @@ export function App() {
         </div>
         <button
           onClick={() => {
-            liveHubRef.current.emit({
-              from: active,
-              kind: "status",
-              title: `${PARTNERS[active].name} signed off`,
-              detail: `Finished session on ${curDay.code}.`
-            });
             clearSession();
             setSessionUser(null);
             showToast("Signed out cleanly.");
@@ -525,6 +585,12 @@ export function App() {
             <ActivityBellButton
               history={liveHistory}
               open={bellOpen}
+              desktopPerm={desktopPerm}
+              onEnableDesktop={async () => {
+                const perm = await requestDesktopNotifications();
+                setDesktopPerm(perm);
+                showToast(perm === "granted" ? "Desktop pop-ups enabled!" : "Browser blocked pop-ups — in-app pop-ups still work!");
+              }}
               onToggle={() => setBellOpen((o) => !o)}
               onClear={() => setLiveHistory([])}
             />
