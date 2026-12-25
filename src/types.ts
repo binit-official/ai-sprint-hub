@@ -297,8 +297,11 @@ export interface SwapRequest {
   from: PartnerId;
   to: PartnerId;
   mode: "swap" | "takeover";
+  scope?: "selective" | "entire";
   giveItem?: SwapItemRef;
   takeItem: SwapItemRef;
+  giveItems?: SwapItemRef[];
+  takeItems?: SwapItemRef[];
   note: string;
   status: "pending" | "accepted" | "declined" | "cancelled" | "reverted";
   createdAt: string;

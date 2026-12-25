@@ -78,7 +78,13 @@ export function TodayView({
   const [openAnswers, setOpenAnswers] = useState<Record<string, boolean>>({});
   const [openQA, setOpenQA] = useState<Record<string, boolean>>({});
   const [breakModalOpen, setBreakModalOpen] = useState(false);
-  const [swapModalCtx, setSwapModalCtx] = useState<{ open: boolean; topicKey?: string; owner?: PartnerId }>({ open: false });
+  const [swapModalCtx, setSwapModalCtx] = useState<{
+    open: boolean;
+    topicKey?: string;
+    owner?: PartnerId;
+    mode?: "swap" | "takeover";
+    scope?: "selective" | "entire";
+  }>({ open: false });
 
   const ds = state.days[dayDef.id];
   const playbook = PLAYBOOKS[dayDef.id];
@@ -299,12 +305,23 @@ export function TodayView({
               </span>
             </div>
           </div>
-          <span
-            className="text-xs font-bold font-mono px-2.5 py-1 rounded-full shrink-0"
-            style={{ background: soft, color: accent, border: `1px solid ${border}` }}
-          >
-            {pct}%
-          </span>
+          <div className="flex items-center gap-2">
+            {!isOwner && (
+              <button
+                onClick={() => setSwapModalCtx({ open: true, mode: "takeover", scope: "entire", owner: pid })}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10.5px] font-bold cursor-pointer border border-[var(--arman-border)] bg-[var(--arman-soft)] text-[var(--arman)] hover:brightness-110 transition"
+                title={`Propose taking ALL of ${PARTNERS[pid].name}'s topics on ${dayDef.code}`}
+              >
+                <ArrowLeftRight className="w-3 h-3" /> Take All
+              </button>
+            )}
+            <span
+              className="text-xs font-bold font-mono px-2.5 py-1 rounded-full shrink-0"
+              style={{ background: soft, color: accent, border: `1px solid ${border}` }}
+            >
+              {pct}%
+            </span>
+          </div>
         </div>
 
         {/* Topics Progress Bar */}
@@ -650,30 +667,6 @@ export function TodayView({
             >
               <HelpCircle className="w-4 h-4" /> Doubt
             </button>
-            <button
-              onClick={() => setBreakModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl text-sm font-semibold bg-[var(--surface-2)] hover:bg-[var(--surface-hover)] border border-[var(--border-strong)] cursor-pointer transition"
-              title="Take a Solo Break, Joint Break, or Lite Mode — splits leftovers in sequence without moving Jan 26!"
-            >
-              <Coffee className="w-4 h-4 text-amber-400" /> Break / Lite
-              {flowSummary.totalBreaks > 0 && (
-                <span className="text-[10.5px] font-mono px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-400">
-                  {flowSummary.totalBreaks}
-                </span>
-              )}
-            </button>
-            <button
-              onClick={() => setSwapModalCtx({ open: true })}
-              className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl text-sm font-semibold bg-[var(--surface-2)] hover:bg-[var(--surface-hover)] border border-[var(--border-strong)] cursor-pointer transition"
-              title="Propose a mutual task swap or take-over with your partner"
-            >
-              <ArrowLeftRight className="w-4 h-4 text-violet-400" /> Swap Task
-              {flowSummary.pendingSwaps > 0 && (
-                <span className="text-[10.5px] font-mono px-1.5 py-0.5 rounded-full bg-violet-500/20 text-violet-300">
-                  {flowSummary.pendingSwaps}
-                </span>
-              )}
-            </button>
           </div>
         </div>
 
@@ -709,38 +702,6 @@ export function TodayView({
           </div>
         </div>
       </motion.section>
-
-      {/* Active Break / Lite Mode Banner */}
-      <ActiveBreakBanner
-        records={curDayBreaks}
-        sprintStartDate={state.settings.sprintStartDate}
-        activeUser={active}
-        onRemove={(recId) => {
-          onUpdate((s) => {
-            s.breaks = (s.breaks || []).filter((b) => b.id !== recId);
-          });
-          onToast("Break marker removed (queued catch-up items remain safe).");
-        }}
-        onLeaveSummary={() => onNavigate("slate")}
-      />
-
-      {/* Pending Mutual Swaps Banner */}
-      <PendingSwapsBanner
-        state={state}
-        onUpdate={onUpdate}
-        onToast={onToast}
-        onEmitLive={onEmitLive}
-      />
-
-      {/* Sequential Catch-Up Queue + Bonus Shelf */}
-      <CatchUpStrip
-        state={state}
-        curDayDef={dayDef}
-        curDayIdx={curIdx}
-        onUpdate={onUpdate}
-        onToast={onToast}
-        onEmitLive={onEmitLive}
-      />
 
       {/* Day 0 Setup */}
       {(curIdx === 0 || day0Done < DAY0_CHECKLIST.length) && (
@@ -858,17 +819,43 @@ export function TodayView({
       </div>
 
       {/* 1. SEPARATED BINIT & ARMAN TOPICS (NO repeated programs!) */}
-      <div className="flex items-center justify-between gap-3 flex-wrap pt-1">
-        <div>
-          <h2 className="font-extrabold text-base flex items-center gap-2">
-            <Users className="w-4 h-4 text-[var(--green)]" />
-            Today&apos;s Topics — Binit &amp; Arman (Separate · No Duplicate Programs)
-          </h2>
-          <p className="text-xs text-[var(--text-muted)]">
-            Each card shows <b>only the topics</b> that partner leads explaining. Your partner clicks <b>✓ Understood / ✗ Not Yet</b> after you teach it!
-          </p>
-        </div>
-        <div className="inline-flex gap-1 p-1 rounded-xl bg-[var(--surface-2)] border border-[var(--border)]">
+      <div className="space-y-3 pt-1">
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <div>
+            <h2 className="font-extrabold text-base flex items-center gap-2">
+              <Users className="w-4 h-4 text-[var(--green)]" />
+              Today&apos;s Topics — Binit &amp; Arman (Separate · No Duplicate Programs)
+            </h2>
+            <p className="text-xs text-[var(--text-muted)]">
+              Each card shows <b>only the topics</b> that partner leads explaining. Your partner clicks <b>✓ Understood / ✗ Not Yet</b> after you teach it!
+            </p>
+          </div>
+          <div className="flex items-center gap-2 flex-wrap">
+            <button
+              onClick={() => setBreakModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-[var(--surface-2)] hover:bg-[var(--surface-hover)] border border-[var(--border-strong)] cursor-pointer transition"
+              title="Take a Solo Break, Joint Break, or Lite Mode — pick Entire Day or Selective items to split in sequence"
+            >
+              <Coffee className="w-3.5 h-3.5 text-amber-400" /> Break / Lite
+              {flowSummary.totalBreaks > 0 && (
+                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-400">
+                  {flowSummary.totalBreaks}
+                </span>
+              )}
+            </button>
+            <button
+              onClick={() => setSwapModalCtx({ open: true, mode: "swap", scope: "selective" })}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-[var(--surface-2)] hover:bg-[var(--surface-hover)] border border-[var(--border-strong)] cursor-pointer transition"
+              title="Swap or take over selective topics or the entire list (mutual approval)"
+            >
+              <ArrowLeftRight className="w-3.5 h-3.5 text-violet-400" /> Swap / Take Over
+              {flowSummary.pendingSwaps > 0 && (
+                <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-violet-500/20 text-violet-300">
+                  {flowSummary.pendingSwaps}
+                </span>
+              )}
+            </button>
+            <div className="inline-flex gap-1 p-1 rounded-xl bg-[var(--surface-2)] border border-[var(--border)]">
           {([
             ["both", "Side-by-Side"],
             ["binit", "Binit Only"],
@@ -900,7 +887,39 @@ export function TodayView({
               {lbl}
             </button>
           ))}
+          </div>
+          </div>
         </div>
+
+        {/* Inline Break / Pending Swaps / Sequential Catch-Up right beside the Topics list */}
+        <ActiveBreakBanner
+          records={curDayBreaks}
+          sprintStartDate={state.settings.sprintStartDate}
+          activeUser={active}
+          onRemove={(recId) => {
+            onUpdate((s) => {
+              s.breaks = (s.breaks || []).filter((b) => b.id !== recId);
+            });
+            onToast("Break marker removed (queued catch-up items remain safe).");
+          }}
+          onLeaveSummary={() => onNavigate("slate")}
+        />
+
+        <PendingSwapsBanner
+          state={state}
+          onUpdate={onUpdate}
+          onToast={onToast}
+          onEmitLive={onEmitLive}
+        />
+
+        <CatchUpStrip
+          state={state}
+          curDayDef={dayDef}
+          curDayIdx={curIdx}
+          onUpdate={onUpdate}
+          onToast={onToast}
+          onEmitLive={onEmitLive}
+        />
       </div>
 
       <div className={`grid grid-cols-1 gap-4 ${partnerView === "both" ? "lg:grid-cols-2" : ""}`}>
@@ -1192,6 +1211,8 @@ export function TodayView({
           dayDef={dayDef}
           defaultTargetTopicKey={swapModalCtx.topicKey}
           defaultTargetOwner={swapModalCtx.owner}
+          defaultMode={swapModalCtx.mode}
+          defaultScope={swapModalCtx.scope}
           onClose={() => setSwapModalCtx({ open: false })}
           onUpdate={onUpdate}
           onToast={onToast}
