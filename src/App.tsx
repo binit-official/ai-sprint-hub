@@ -42,6 +42,8 @@ import { DoubtsView, TeachBackView, WorkView } from "./components/CollabViews";
 import { JobsView, RoadmapView, StoriesView } from "./components/CareerViews";
 import { CommandPalette } from "./components/CommandPalette";
 import { AppModal, DoubtModal, MetricModal, ProofModal, SettingsModal } from "./components/Modals";
+import { ActivityBellButton, LivePopupStack, MyStatusSelector, PartnerPresencePill } from "./components/LiveBanner";
+import { LiveCoStudyHub, playNotifyChime, STATUS_META, type LiveEvent, type PresenceInfo, type StudyStatus } from "./lib/presence";
 
 export function App() {
   const [state, setState] = useState<SprintState>(() => loadLocalState());
@@ -59,8 +61,32 @@ export function App() {
   const [countdown, setCountdown] = useState("--h --m");
 
   const roomRef = useRef<RealtimeRoom>(new RealtimeRoom());
+  const liveHubRef = useRef<LiveCoStudyHub>(new LiveCoStudyHub());
   const pushTimerRef = useRef<number | null>(null);
   const suppressRemoteRef = useRef(false);
+
+  // Live Co-Study Presence & Activity Popup state
+  const [myStatus, setMyStatus] = useState<StudyStatus>("studying");
+  const [othersPresence, setOthersPresence] = useState<Partial<Record<PartnerId, PresenceInfo>>>({});
+  const [livePopups, setLivePopups] = useState<LiveEvent[]>([]);
+  const [liveHistory, setLiveHistory] = useState<LiveEvent[]>([]);
+  const [bellOpen, setBellOpen] = useState(false);
+  const soundEnabledRef = useRef(state.settings.soundEnabled);
+  soundEnabledRef.current = state.settings.soundEnabled;
+
+  const emitLive = useCallback((kind: LiveEvent["kind"], title: string, detail: string) => {
+    if (!sessionUser) return;
+    liveHubRef.current.emit({ from: sessionUser, kind, title, detail });
+  }, [sessionUser]);
+
+  const handleIncomingLive = useCallback((ev: LiveEvent) => {
+    playNotifyChime(soundEnabledRef.current);
+    setLiveHistory((prev) => [ev, ...prev].slice(0, 30));
+    setLivePopups((prev) => [ev, ...prev].slice(0, 3));
+    window.setTimeout(() => {
+      setLivePopups((prev) => prev.filter((x) => x.id !== ev.id));
+    }, 6500);
+  }, []);
 
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
@@ -194,6 +220,60 @@ export function App() {
     }
   }, [sessionUser, state.settings.activeUser, updateState]);
 
+  // Connect Live Co-Study Presence + Activity Broadcast whenever logged in or Supabase connects
+  useEffect(() => {
+    if (!sessionUser) {
+      liveHubRef.current.disconnect();
+      setOthersPresence({});
+      return;
+    }
+    const client = roomRef.current.getClient();
+    const viewLabel = view === "today" ? `Today (${curDay.code})` : view.charAt(0).toUpperCase() + view.slice(1);
+    liveHubRef.current.connect(
+      client,
+      state.settings.roomId || "binit-arman-2026",
+      sessionUser,
+      { user: sessionUser, status: myStatus, viewLabel, dayCode: curDay.code, updatedAt: new Date().toISOString() },
+      (others) => setOthersPresence((prev) => ({ ...prev, ...others })),
+      handleIncomingLive
+    );
+    // Announce coming online / studying
+    liveHubRef.current.emit({
+      from: sessionUser,
+      kind: "online",
+      title: `${PARTNERS[sessionUser].name} is online!`,
+      detail: `Just jumped in on ${curDay.code} (${STATUS_META[myStatus].label}).`
+    });
+    return () => { liveHubRef.current.disconnect(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionUser, syncStatus.mode === "live", state.settings.roomId]);
+
+  // Update presence live when user changes status, view, or day
+  useEffect(() => {
+    if (!sessionUser) return;
+    const viewLabel = view === "today" ? `Today (${curDay.code})` : view.charAt(0).toUpperCase() + view.slice(1);
+    liveHubRef.current.updatePresence({
+      user: sessionUser,
+      status: myStatus,
+      viewLabel,
+      dayCode: curDay.code,
+      updatedAt: new Date().toISOString()
+    });
+  }, [sessionUser, myStatus, view, curDay.code]);
+
+  // Auto-switch status to Away when browser tab is hidden
+  useEffect(() => {
+    if (!sessionUser) return;
+    const onVis = () => {
+      setMyStatus((prev) => {
+        if (document.hidden) return prev === "break" ? "break" : "idle";
+        return prev === "idle" ? "studying" : prev;
+      });
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, [sessionUser]);
+
   const navItems: { id: ViewId; label: string; icon: React.ReactNode; badge?: string | number; warn?: boolean }[] = [
     { id: "today", label: "Today", icon: <Calendar className="w-4 h-4" />, badge: curDay.code.replace("Day ", "D") },
     { id: "setup", label: "VS Code & Jupyter", icon: <Laptop className="w-4 h-4" />, badge: "16" },
@@ -262,6 +342,12 @@ export function App() {
         </div>
         <button
           onClick={() => {
+            liveHubRef.current.emit({
+              from: active,
+              kind: "status",
+              title: `${PARTNERS[active].name} signed off`,
+              detail: `Finished session on ${curDay.code}.`
+            });
             clearSession();
             setSessionUser(null);
             showToast("Signed out cleanly.");
@@ -272,6 +358,17 @@ export function App() {
           <LogOut className="w-3 h-3" /> Out
         </button>
       </div>
+
+      {/* My Live Study Status Selector */}
+      <MyStatusSelector
+        status={myStatus}
+        onChange={(next) => {
+          setMyStatus(next);
+          const meta = STATUS_META[next];
+          emitLive("status", `${PARTNERS[active].name}: ${meta.emoji} ${meta.label}`, `Updated status while on ${curDay.code}.`);
+          showToast(`Status set to ${meta.emoji} ${meta.label}`);
+        }}
+      />
 
       {/* Quick Command Search */}
       <button
@@ -422,7 +519,17 @@ export function App() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-mono font-semibold bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text-muted)]">
+            <PartnerPresencePill
+              partnerId={active === "binit" ? "arman" : "binit"}
+              presence={othersPresence[active === "binit" ? "arman" : "binit"]}
+            />
+            <ActivityBellButton
+              history={liveHistory}
+              open={bellOpen}
+              onToggle={() => setBellOpen((o) => !o)}
+              onClear={() => setLiveHistory([])}
+            />
+            <div className="hidden xl:flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-mono font-semibold bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text-muted)]">
               <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
               Teach-Back {countdown}
             </div>
@@ -464,13 +571,14 @@ export function App() {
                   onNavigate={setView}
                   onSelectDay={(idx) => updateState((s) => { s.settings.currentDayIndex = idx; })}
                   onToast={showToast}
+                  onEmitLive={emitLive}
                 />
               )}
               {view === "setup" && (
                 <VscodeSetupView state={state} onUpdate={updateState} onToast={showToast} />
               )}
               {view === "slate" && (
-                <SlateView state={state} onUpdate={updateState} onToast={showToast} />
+                <SlateView state={state} onUpdate={updateState} onToast={showToast} onEmitLive={emitLive} />
               )}
               {view === "projects" && (
                 <ProjectsView state={state} onUpdate={updateState} onToast={showToast} />
@@ -497,6 +605,7 @@ export function App() {
                   dayDef={curDay}
                   onUpdate={updateState}
                   onToast={showToast}
+                  onEmitLive={emitLive}
                 />
               )}
               {view === "roadmap" && (
@@ -548,6 +657,7 @@ export function App() {
               s.days[proofModal.dayId].checklist[proofModal.partnerId].build = true;
             });
             setProofModal(null);
+            emitLive("proof", `📤 ${PARTNERS[proofModal.partnerId].name} posted Proof!`, `Submitted work for ${DAYS.find((x) => x.id === proofModal.dayId)?.code || proofModal.dayId}.`);
             showToast("Proof saved! Bug auto-added to STAR Bank.");
           }}
         />
@@ -572,6 +682,7 @@ export function App() {
             });
             setDoubtModalDay(null);
             setView("doubts");
+            emitLive("doubt", `❓ ${PARTNERS[active].name} raised a Doubt`, `${d.topic} (${DAYS.find((x) => x.id === d.dayId)?.code || d.dayId})`);
             showToast("Doubt posted!");
           }}
         />
@@ -687,6 +798,12 @@ export function App() {
           }}
         />
       )}
+
+      {/* Live Partner Activity Popups */}
+      <LivePopupStack
+        popups={livePopups}
+        onDismiss={(id) => setLivePopups((prev) => prev.filter((x) => x.id !== id))}
+      />
 
       {/* Toast */}
       <AnimatePresence>

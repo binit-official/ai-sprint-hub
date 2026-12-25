@@ -32,6 +32,7 @@ import { PLAYBOOKS } from "../data/playbooks";
 import { formatFullDate, isSprintBeforeStart } from "../lib/dates";
 import { buildDailyTestBank } from "../lib/testBank";
 import type { ChecklistStep, DayDefinition, PartnerId, SprintState, ViewId } from "../types";
+import type { LiveEvent } from "../lib/presence";
 
 interface Props {
   state: SprintState;
@@ -42,6 +43,7 @@ interface Props {
   onNavigate: (view: ViewId) => void;
   onSelectDay: (idx: number) => void;
   onToast: (msg: string) => void;
+  onEmitLive?: (kind: LiveEvent["kind"], title: string, detail: string) => void;
 }
 
 export function TodayView({
@@ -52,7 +54,8 @@ export function TodayView({
   onOpenDoubt,
   onNavigate,
   onSelectDay,
-  onToast
+  onToast,
+  onEmitLive
 }: Props) {
   const [hideBothDone, setHideBothDone] = useState(false);
   const [partnerView, setPartnerView] = useState<"both" | PartnerId>("both");
@@ -118,6 +121,8 @@ export function TodayView({
       return;
     }
     const allIds = allPrograms.map((p) => p.id);
+    const stepObj = allPrograms.find((p) => p.id === stepId);
+    const wasChecked = Boolean(ds.taskChecks[pid][stepId]);
     onUpdate((s) => {
       const day = s.days[dayDef.id];
       const next = !day.taskChecks[pid][stepId];
@@ -126,8 +131,12 @@ export function TodayView({
         day.checklist[pid].build = true;
         confetti({ particleCount: 65, spread: 75, origin: { y: 0.65 } });
         onToast(`${PARTNERS[pid].name} completed ALL ${allIds.length} programs for ${dayDef.code}!`);
+        onEmitLive?.("milestone", `🎉 ${PARTNERS[pid].name} finished ALL ${allIds.length} programs!`, `Crushed every build item for ${dayDef.code}: ${dayDef.title}!`);
+      } else if (next && stepObj) {
+        onEmitLive?.("program", `💻 ${PARTNERS[pid].name} completed a program`, `${stepObj.title} (${dayDef.code})`);
       }
     });
+    if (!wasChecked) void stepObj;
   };
 
   const toggleMergeOrDone = (bucket: "merge" | "done", id: string, allIds?: string[]) => {
@@ -175,6 +184,8 @@ export function TodayView({
       const pv = s.days[dayDef.id].partnerVerify[owner];
       pv[stepId] = pv[stepId] === val ? (undefined as unknown as "yes" | "no") : val;
       if (pv[stepId] === undefined) delete pv[stepId];
+      else if (val === "yes") onEmitLive?.("verify", `✓ ${PARTNERS[reviewer].name} marked Understood!`, `Verified your topic on ${dayDef.code}.`);
+      else onEmitLive?.("verify", `✗ ${PARTNERS[reviewer].name}: Not Yet`, `Flagged a ${dayDef.code} topic for quick re-explanation.`);
       if (val === "yes" && allPrograms.every((p) => s.days[dayDef.id].partnerVerify[owner][p.id] === "yes")) {
         confetti({ particleCount: 70, spread: 75, origin: { y: 0.6 } });
         onToast(`${PARTNERS[reviewer].name} verified 100% of ${PARTNERS[owner].name}'s items as Understood!`);
@@ -275,12 +286,16 @@ export function TodayView({
                 <button
                   disabled={!isOwner}
                   title={isOwner ? "Toggle topic done" : `Read-only — only ${PARTNERS[pid].name} can check`}
-                  onClick={() =>
+                  onClick={() => {
+                    const willCheck = !ds.taskChecks[pid][tid];
                     onUpdate((s) => {
                       const d = s.days[dayDef.id].taskChecks[pid];
                       d[tid] = !d[tid];
-                    })
-                  }
+                    });
+                    if (willCheck) {
+                      onEmitLive?.("topic", `✅ ${PARTNERS[pid].name} covered a topic`, `${tp.text} (${dayDef.code})`);
+                    }
+                  }}
                   className={`w-full text-left flex items-start gap-2.5 ${isOwner ? "cursor-pointer" : "cursor-default"}`}
                 >
                   <span className="mt-0.5 shrink-0">

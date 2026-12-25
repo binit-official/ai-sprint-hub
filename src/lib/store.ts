@@ -346,6 +346,10 @@ export class RealtimeRoom {
     if (error) throw error;
   }
 
+  getClient(): SupabaseClient | null {
+    return this.client;
+  }
+
   async disconnect(): Promise<void> {
     if (this.client && this.channel) {
       try { await this.client.removeChannel(this.channel); } catch { /* noop */ }

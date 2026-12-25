@@ -4,6 +4,7 @@ import { Code2, MessageSquare, Pin, Send, Trash2 } from "lucide-react";
 import { PARTNERS } from "../data/curriculum";
 import { uid } from "../lib/store";
 import type { PartnerId, SlateTag, SprintState } from "../types";
+import type { LiveEvent } from "../lib/presence";
 
 const TAG_META: Record<SlateTag, { label: string; bg: string; color: string }> = {
   update: { label: "Update", bg: "var(--binit-soft)", color: "var(--binit)" },
@@ -25,11 +26,13 @@ function fmtTime(iso: string | null) {
 export function SlateView({
   state,
   onUpdate,
-  onToast
+  onToast,
+  onEmitLive
 }: {
   state: SprintState;
   onUpdate: (fn: (s: SprintState) => void) => void;
   onToast: (msg: string) => void;
+  onEmitLive?: (kind: LiveEvent["kind"], title: string, detail: string) => void;
 }) {
   const active: PartnerId = state.settings.activeUser;
   const [text, setText] = useState("");
@@ -63,6 +66,7 @@ export function SlateView({
     setText("");
     setCode("");
     setShowCode(false);
+    onEmitLive?.("slate", `📌 ${PARTNERS[active].name} posted (${TAG_META[tag].label})`, text.trim().slice(0, 120));
     onToast("Posted to Shared Slate!");
   };
 

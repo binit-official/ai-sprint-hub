@@ -24,6 +24,7 @@ import {
 import { DAYS, PARTNERS, TEACH_BACK_PHASES } from "../data/curriculum";
 import { safeUrl, uid } from "../lib/store";
 import { buildDailyTestBank, computeTestScore, getJumbledQuestions } from "../lib/testBank";
+import type { LiveEvent } from "../lib/presence";
 import type { DayDefinition, PartnerId, SprintState } from "../types";
 
 function fmtDate(iso: string) {
@@ -415,12 +416,14 @@ export function TeachBackView({
   state,
   dayDef,
   onUpdate,
-  onToast
+  onToast,
+  onEmitLive
 }: {
   state: SprintState;
   dayDef: DayDefinition;
   onUpdate: (fn: (s: SprintState) => void) => void;
   onToast: (msg: string) => void;
+  onEmitLive?: (kind: LiveEvent["kind"], title: string, detail: string) => void;
 }) {
   const ds = state.days[dayDef.id];
   const [teacher, setTeacher] = useState<PartnerId>("binit");
@@ -514,6 +517,7 @@ export function TeachBackView({
       if (res.recommendedRating) {
         day.quiz[`${pid}Rating`] = res.recommendedRating;
         day.dailyTests[pid].completed = true;
+        onEmitLive?.("test", `🏆 ${PARTNERS[pid].name} finished ${dayDef.code} Test!`, `Scored ${res.pts}/${res.total} (${res.pct}%) graded by ${PARTNERS[active].name}.`);
         if (res.pct >= 80) {
           confetti({ particleCount: 65, spread: 70, origin: { y: 0.65 } });
           onToast(`${PARTNERS[pid].name} passed Daily Test: ${res.pts}/${res.total} (${res.pct}%)!`);
