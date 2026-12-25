@@ -61,6 +61,7 @@ export class LiveCoStudyHub {
   private onEvent: ((ev: LiveEvent) => void) | null = null;
   private seenIds = new Set<string>();
   private lastPresence: PresenceInfo | null = null;
+  private subscribed = false;
 
   private deliverEvent(ev: LiveEvent) {
     if (!ev || !ev.id || this.seenIds.has(ev.id)) return;
@@ -79,10 +80,12 @@ export class LiveCoStudyHub {
     me: PartnerId,
     initialPresence: PresenceInfo,
     onPresence: (others: Partial<Record<PartnerId, PresenceInfo>>) => void,
-    onEvent: (ev: LiveEvent) => void
+    onEvent: (ev: LiveEvent) => void,
+    onlineAnnouncement?: Omit<LiveEvent, "id" | "createdAt">
   ) {
     this.disconnect();
     this.me = me;
+    this.subscribed = false;
     this.lastPresence = initialPresence;
     this.onPresence = onPresence;
     this.onEvent = onEvent;
@@ -125,9 +128,13 @@ export class LiveCoStudyHub {
         })
         .subscribe(async (status) => {
           if (status === "SUBSCRIBED" && this.channel && this.lastPresence) {
+            this.subscribed = true;
             try { await this.channel.track(this.lastPresence); } catch { /* noop */ }
+            if (onlineAnnouncement) this.emit(onlineAnnouncement);
           }
         });
+    } else if (onlineAnnouncement) {
+      this.emit(onlineAnnouncement);
     }
   }
 
@@ -147,13 +154,14 @@ export class LiveCoStudyHub {
     };
     this.seenIds.add(full.id);
     try { this.bc?.postMessage({ type: "event", payload: full }); } catch { /* noop */ }
-    if (this.channel) {
+    if (this.channel && this.subscribed) {
       this.channel.send({ type: "broadcast", event: "activity", payload: full }).catch(() => {});
     }
     return full;
   }
 
   disconnect() {
+    this.subscribed = false;
     try { this.bc?.close(); } catch { /* noop */ }
     this.bc = null;
     if (this.client && this.channel) {

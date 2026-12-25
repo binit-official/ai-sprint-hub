@@ -235,15 +235,14 @@ export function App() {
       sessionUser,
       { user: sessionUser, status: myStatus, viewLabel, dayCode: curDay.code, updatedAt: new Date().toISOString() },
       (others) => setOthersPresence((prev) => ({ ...prev, ...others })),
-      handleIncomingLive
+      handleIncomingLive,
+      {
+        from: sessionUser,
+        kind: "online",
+        title: `${PARTNERS[sessionUser].name} is online!`,
+        detail: `Just jumped in on ${curDay.code} (${STATUS_META[myStatus].label}).`
+      }
     );
-    // Announce coming online / studying
-    liveHubRef.current.emit({
-      from: sessionUser,
-      kind: "online",
-      title: `${PARTNERS[sessionUser].name} is online!`,
-      detail: `Just jumped in on ${curDay.code} (${STATUS_META[myStatus].label}).`
-    });
     return () => { liveHubRef.current.disconnect(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionUser, syncStatus.mode === "live", state.settings.roomId]);
