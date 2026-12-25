@@ -1,10 +1,10 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { Code2, MessageSquare, Pin, Send, Trash2 } from "lucide-react";
 import { PARTNERS } from "../data/curriculum";
 import { uid } from "../lib/store";
-import type { PartnerId, SlateTag, SprintState } from "../types";
-import type { LiveEvent } from "../lib/presence";
+import type { PartnerId, SlateTag, SprintState, ViewId } from "../types";
+import { SLATE_EDIT_COOLDOWN_MS, type LiveEvent } from "../lib/presence";
 
 const TAG_META: Record<SlateTag, { label: string; bg: string; color: string }> = {
   update: { label: "Update", bg: "var(--binit-soft)", color: "var(--binit)" },
@@ -32,14 +32,25 @@ export function SlateView({
   state: SprintState;
   onUpdate: (fn: (s: SprintState) => void) => void;
   onToast: (msg: string) => void;
-  onEmitLive?: (kind: LiveEvent["kind"], title: string, detail: string) => void;
+  onEmitLive?: (kind: LiveEvent["kind"], title: string, detail: string, targetView?: ViewId, sourceId?: string) => void;
 }) {
   const active: PartnerId = state.settings.activeUser;
+  const partnerName = active === "binit" ? "Arman" : "Binit";
   const [text, setText] = useState("");
   const [code, setCode] = useState("");
   const [showCode, setShowCode] = useState(false);
   const [tag, setTag] = useState<SlateTag>("update");
   const [filter, setFilter] = useState<"all" | "pinned" | SlateTag>("all");
+
+  const pinTimerRef = useRef<number | null>(null);
+  const lastPinnedSentRef = useRef<string>(state.slate.pinnedBoard);
+  const lastPinnedAtRef = useRef<number>(0);
+
+  useEffect(() => {
+    return () => {
+      if (pinTimerRef.current) window.clearTimeout(pinTimerRef.current);
+    };
+  }, []);
 
   const { slate } = state;
   const pinnedMsgs = slate.messages.filter((m) => m.pinned);
@@ -51,13 +62,15 @@ export function SlateView({
 
   const handlePost = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!text.trim()) return;
+    const cleaned = text.trim();
+    if (!cleaned) return;
+    const msgId = uid("sl");
     onUpdate((s) => {
       s.slate.messages.unshift({
-        id: uid("sl"),
+        id: msgId,
         author: s.settings.activeUser,
         tag,
-        text: text.trim(),
+        text: cleaned,
         code: showCode && code.trim() ? code.trim() : undefined,
         pinned: tag === "blocker",
         createdAt: new Date().toISOString()
@@ -66,8 +79,14 @@ export function SlateView({
     setText("");
     setCode("");
     setShowCode(false);
-    onEmitLive?.("slate", `📌 ${PARTNERS[active].name} posted (${TAG_META[tag].label})`, text.trim().slice(0, 120));
-    onToast("Posted to Shared Slate!");
+    onEmitLive?.(
+      "slate",
+      `📌 ${PARTNERS[active].name} posted (${TAG_META[tag].label})`,
+      cleaned.slice(0, 120),
+      "slate",
+      msgId
+    );
+    onToast(`Posted & notified ${partnerName}!`);
   };
 
   return (
@@ -109,6 +128,21 @@ export function SlateView({
               s.slate.pinnedUpdatedBy = s.settings.activeUser;
               s.slate.pinnedUpdatedAt = new Date().toISOString();
             });
+            if (pinTimerRef.current) window.clearTimeout(pinTimerRef.current);
+            pinTimerRef.current = window.setTimeout(() => {
+              const trimmed = val.trim();
+              if (!trimmed || val === lastPinnedSentRef.current) return;
+              if (Date.now() - lastPinnedAtRef.current < SLATE_EDIT_COOLDOWN_MS) return;
+              lastPinnedSentRef.current = val;
+              lastPinnedAtRef.current = Date.now();
+              const preview = trimmed.split("\n").find((ln) => ln.trim())?.trim().slice(0, 110) || "Updated shared notes.";
+              onEmitLive?.(
+                "slate",
+                `📝 ${PARTNERS[active].name} updated Joint Pinned Slate`,
+                preview,
+                "slate"
+              );
+            }, 4000);
           }}
         />
       </section>

@@ -43,7 +43,7 @@ interface Props {
   onNavigate: (view: ViewId) => void;
   onSelectDay: (idx: number) => void;
   onToast: (msg: string) => void;
-  onEmitLive?: (kind: LiveEvent["kind"], title: string, detail: string) => void;
+  onEmitLive?: (kind: LiveEvent["kind"], title: string, detail: string, targetView?: ViewId, sourceId?: string) => void;
 }
 
 export function TodayView({
@@ -123,20 +123,24 @@ export function TodayView({
     const allIds = allPrograms.map((p) => p.id);
     const stepObj = allPrograms.find((p) => p.id === stepId);
     const wasChecked = Boolean(ds.taskChecks[pid][stepId]);
+    const willBeAllDone = !wasChecked && allIds.every((id) => (id === stepId ? true : ds.taskChecks[pid][id]));
     onUpdate((s) => {
       const day = s.days[dayDef.id];
       const next = !day.taskChecks[pid][stepId];
       day.taskChecks[pid][stepId] = next;
       if (next && allIds.every((id) => day.taskChecks[pid][id])) {
         day.checklist[pid].build = true;
-        confetti({ particleCount: 65, spread: 75, origin: { y: 0.65 } });
-        onToast(`${PARTNERS[pid].name} completed ALL ${allIds.length} programs for ${dayDef.code}!`);
-        onEmitLive?.("milestone", `🎉 ${PARTNERS[pid].name} finished ALL ${allIds.length} programs!`, `Crushed every build item for ${dayDef.code}: ${dayDef.title}!`);
-      } else if (next && stepObj) {
-        onEmitLive?.("program", `💻 ${PARTNERS[pid].name} completed a program`, `${stepObj.title} (${dayDef.code})`);
       }
     });
-    if (!wasChecked) void stepObj;
+    if (!wasChecked) {
+      if (willBeAllDone) {
+        confetti({ particleCount: 65, spread: 75, origin: { y: 0.65 } });
+        onToast(`${PARTNERS[pid].name} completed ALL ${allIds.length} programs for ${dayDef.code}!`);
+        onEmitLive?.("milestone", `🎉 ${PARTNERS[pid].name} finished ALL ${allIds.length} programs!`, `Crushed every build item for ${dayDef.code}: ${dayDef.title}!`, "today");
+      } else if (stepObj) {
+        onEmitLive?.("program", `💻 ${PARTNERS[pid].name} completed a program`, `${stepObj.title} (${dayDef.code})`, "today");
+      }
+    }
   };
 
   const toggleMergeOrDone = (bucket: "merge" | "done", id: string, allIds?: string[]) => {
@@ -180,17 +184,25 @@ export function TodayView({
       onToast(`Switch to ${PARTNERS[reviewer].name} in the sidebar to verify ${PARTNERS[owner].name}'s item!`);
       return;
     }
+    const prevVal = ds.partnerVerify[owner][stepId];
+    const nextVal = prevVal === val ? undefined : val;
+    const allVerifiedAfter =
+      nextVal === "yes" &&
+      allPrograms.every((p) => (p.id === stepId ? true : ds.partnerVerify[owner][p.id] === "yes"));
     onUpdate((s) => {
       const pv = s.days[dayDef.id].partnerVerify[owner];
-      pv[stepId] = pv[stepId] === val ? (undefined as unknown as "yes" | "no") : val;
-      if (pv[stepId] === undefined) delete pv[stepId];
-      else if (val === "yes") onEmitLive?.("verify", `✓ ${PARTNERS[reviewer].name} marked Understood!`, `Verified your topic on ${dayDef.code}.`);
-      else onEmitLive?.("verify", `✗ ${PARTNERS[reviewer].name}: Not Yet`, `Flagged a ${dayDef.code} topic for quick re-explanation.`);
-      if (val === "yes" && allPrograms.every((p) => s.days[dayDef.id].partnerVerify[owner][p.id] === "yes")) {
+      if (nextVal === undefined) delete pv[stepId];
+      else pv[stepId] = nextVal;
+    });
+    if (nextVal === "yes") {
+      onEmitLive?.("verify", `✓ ${PARTNERS[reviewer].name} marked Understood!`, `Verified your topic on ${dayDef.code}.`, "today");
+      if (allVerifiedAfter) {
         confetti({ particleCount: 70, spread: 75, origin: { y: 0.6 } });
         onToast(`${PARTNERS[reviewer].name} verified 100% of ${PARTNERS[owner].name}'s items as Understood!`);
       }
-    });
+    } else if (nextVal === "no") {
+      onEmitLive?.("verify", `✗ ${PARTNERS[reviewer].name}: Not Yet`, `Flagged a ${dayDef.code} topic for quick re-explanation.`, "today");
+    }
   };
 
   const pinnedSlateMsgs = state.slate.messages.filter((m) => m.pinned);
@@ -293,7 +305,7 @@ export function TodayView({
                       d[tid] = !d[tid];
                     });
                     if (willCheck) {
-                      onEmitLive?.("topic", `✅ ${PARTNERS[pid].name} covered a topic`, `${tp.text} (${dayDef.code})`);
+                      onEmitLive?.("topic", `✅ ${PARTNERS[pid].name} covered a topic`, `${tp.text} (${dayDef.code})`, "today");
                     }
                   }}
                   className={`w-full text-left flex items-start gap-2.5 ${isOwner ? "cursor-pointer" : "cursor-default"}`}

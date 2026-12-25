@@ -32,7 +32,7 @@ import {
   uid
 } from "./lib/store";
 import { buildSprintICS, daysUntilDate, formatShortDate, getAutoDayIndex } from "./lib/dates";
-import type { PartnerId, SprintState, SyncStatus, ViewId } from "./types";
+import type { ActivityLogEntry, PartnerId, SprintState, SyncStatus, ViewId } from "./types";
 import { LoginScreen } from "./components/LoginScreen";
 import { TodayView } from "./components/TodayView";
 import { SlateView } from "./components/SlateView";
@@ -47,14 +47,80 @@ import {
   BATCH_WINDOW_MS,
   getNotificationPermission,
   LiveCoStudyHub,
+  loadClearedActivityAt,
+  loadLastSeenActivityAt,
+  loadSeenEventIds,
   playNotifyChime,
   requestDesktopNotifications,
+  saveClearedActivityAt,
+  saveLastSeenActivityAt,
+  saveSeenEventIds,
   showDesktopPopup,
   STATUS_META,
   type LiveEvent,
   type PresenceInfo,
   type StudyStatus
 } from "./lib/presence";
+
+const SLATE_TAG_LABEL: Record<string, string> = {
+  update: "Update",
+  blocker: "Blocker",
+  idea: "Idea",
+  ping: "Call / Ping",
+  win: "Win"
+};
+
+function mergeActivityLogs(prevLog?: ActivityLogEntry[], remoteLog?: ActivityLogEntry[]): ActivityLogEntry[] {
+  const map = new globalThis.Map<string, ActivityLogEntry>();
+  for (const item of prevLog || []) if (item?.id) map.set(item.id, item);
+  for (const item of remoteLog || []) if (item?.id) map.set(item.id, item);
+  return Array.from(map.values())
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+    .slice(0, 40);
+}
+
+function buildCombinedActivity(
+  state: SprintState,
+  ephemeral: LiveEvent[],
+  clearedAt: string
+): LiveEvent[] {
+  const map = new globalThis.Map<string, LiveEvent>();
+  const coveredSlateIds = new Set<string>();
+
+  for (const ev of state.activityLog || []) {
+    if (!ev?.id) continue;
+    map.set(ev.id, ev);
+    if (ev.sourceId) coveredSlateIds.add(ev.sourceId);
+  }
+
+  // Also synthesize any Shared Slate notes posted before activityLog existed (so zero notes are missed!)
+  for (const m of state.slate.messages || []) {
+    if (!m?.id || coveredSlateIds.has(m.id)) continue;
+    const synthId = `slate_msg_${m.id}`;
+    if (map.has(synthId)) continue;
+    const label = SLATE_TAG_LABEL[m.tag] || "Note";
+    map.set(synthId, {
+      id: synthId,
+      from: m.author,
+      kind: "slate",
+      title: `📌 ${PARTNERS[m.author].name} posted (${label})`,
+      detail: m.text.slice(0, 120),
+      targetView: "slate",
+      sourceId: m.id,
+      createdAt: m.createdAt
+    });
+  }
+
+  for (const ev of ephemeral) {
+    if (ev?.id && !map.has(ev.id)) map.set(ev.id, ev);
+  }
+
+  const cutoff = clearedAt ? new Date(clearedAt).getTime() : 0;
+  return Array.from(map.values())
+    .filter((ev) => !cutoff || new Date(ev.createdAt).getTime() > cutoff)
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+    .slice(0, 40);
+}
 
 export function App() {
   const [state, setState] = useState<SprintState>(() => loadLocalState());
@@ -80,79 +146,25 @@ export function App() {
   const [myStatus, setMyStatus] = useState<StudyStatus>("studying");
   const [othersPresence, setOthersPresence] = useState<Partial<Record<PartnerId, PresenceInfo>>>({});
   const [livePopups, setLivePopups] = useState<LiveEvent[]>([]);
-  const [liveHistory, setLiveHistory] = useState<LiveEvent[]>([]);
+  const [ephemeralEvents, setEphemeralEvents] = useState<LiveEvent[]>([]);
   const [bellOpen, setBellOpen] = useState(false);
+  const [lastSeenAt, setLastSeenAt] = useState<string>(() => (sessionUser ? loadLastSeenActivityAt(sessionUser) : ""));
+  const [clearedAt, setClearedAt] = useState<string>(() => (sessionUser ? loadClearedActivityAt(sessionUser) : ""));
+  const seenIdsRef = useRef<Set<string>>(sessionUser ? loadSeenEventIds(sessionUser) : new Set());
   const [desktopPerm, setDesktopPerm] = useState<NotificationPermission | "unsupported">(() => getNotificationPermission());
   const soundEnabledRef = useRef(state.settings.soundEnabled);
   soundEnabledRef.current = state.settings.soundEnabled;
 
-  const emitLive = useCallback((kind: LiveEvent["kind"], title: string, detail: string) => {
+  // Reload per-user notification read/seen cursors when switching accounts
+  useEffect(() => {
     if (!sessionUser) return;
-    liveHubRef.current.emit({ from: sessionUser, kind, title, detail });
+    seenIdsRef.current = loadSeenEventIds(sessionUser);
+    setLastSeenAt(loadLastSeenActivityAt(sessionUser));
+    setClearedAt(loadClearedActivityAt(sessionUser));
+    setEphemeralEvents([]);
+    setLivePopups([]);
+    setBellOpen(false);
   }, [sessionUser]);
-
-  const handleIncomingLive = useCallback((ev: LiveEvent) => {
-    const canBatch = ev.kind === "topic" || ev.kind === "program";
-    const now = Date.now();
-
-    // Update history + floating pop-up cards (smartly coalesce rapid topic/program bursts!)
-    let mergedAsBatch = false;
-    setLivePopups((prev) => {
-      if (canBatch) {
-        const idx = prev.findIndex(
-          (x) => x.from === ev.from && x.kind === ev.kind && now - new Date(x.createdAt).getTime() < BATCH_WINDOW_MS
-        );
-        if (idx >= 0) {
-          mergedAsBatch = true;
-          const existing = prev[idx];
-          const nextCount = (existing.count || 1) + 1;
-          const updated: LiveEvent = {
-            ...existing,
-            title:
-              ev.kind === "program"
-                ? `💻 ${PARTNERS[ev.from].name} completed ${nextCount} programs`
-                : `✅ ${PARTNERS[ev.from].name} covered ${nextCount} topics`,
-            detail: `Latest: ${ev.detail}`,
-            count: nextCount,
-            createdAt: ev.createdAt
-          };
-          const copy = [...prev];
-          copy[idx] = updated;
-          return copy;
-        }
-      }
-      return [ev, ...prev].slice(0, 3);
-    });
-
-    setLiveHistory((prev) => {
-      if (canBatch && prev.length > 0 && prev[0].from === ev.from && prev[0].kind === ev.kind && now - new Date(prev[0].createdAt).getTime() < BATCH_WINDOW_MS) {
-        const nextCount = (prev[0].count || 1) + 1;
-        return [{
-          ...prev[0],
-          title:
-            ev.kind === "program"
-              ? `💻 ${PARTNERS[ev.from].name} completed ${nextCount} programs`
-              : `✅ ${PARTNERS[ev.from].name} covered ${nextCount} topics`,
-          detail: `Latest: ${ev.detail}`,
-          count: nextCount,
-          createdAt: ev.createdAt
-        }, ...prev.slice(1)];
-      }
-      return [ev, ...prev].slice(0, 30);
-    });
-
-    // Only chime + trigger OS pop-up on fresh events (not batched rapid ticks!)
-    if (!mergedAsBatch) {
-      playNotifyChime(soundEnabledRef.current);
-      if (document.hidden || ev.kind === "milestone" || ev.kind === "test" || ev.kind === "doubt" || (ev.kind === "status" && ev.title.toLowerCase().includes("call"))) {
-        showDesktopPopup(ev);
-      }
-    }
-
-    window.setTimeout(() => {
-      setLivePopups((prev) => prev.filter((x) => x.id !== ev.id));
-    }, 6500);
-  }, []);
 
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
@@ -187,6 +199,206 @@ export function App() {
     });
   }, []);
 
+  const showLivePopup = useCallback((ev: LiveEvent) => {
+    const canBatch = ev.kind === "topic" || ev.kind === "program";
+    const now = Date.now();
+    let mergedAsBatch = false;
+
+    setLivePopups((prev) => {
+      if (prev.some((x) => x.id === ev.id)) return prev;
+      if (canBatch) {
+        const idx = prev.findIndex(
+          (x) => x.from === ev.from && x.kind === ev.kind && now - new Date(x.createdAt).getTime() < BATCH_WINDOW_MS
+        );
+        if (idx >= 0) {
+          mergedAsBatch = true;
+          const existing = prev[idx];
+          const nextCount = (existing.count || 1) + 1;
+          const updated: LiveEvent = {
+            ...existing,
+            title:
+              ev.kind === "program"
+                ? `💻 ${PARTNERS[ev.from].name} completed ${nextCount} programs`
+                : `✅ ${PARTNERS[ev.from].name} covered ${nextCount} topics`,
+            detail: `Latest: ${ev.detail}`,
+            count: nextCount,
+            createdAt: ev.createdAt
+          };
+          const copy = [...prev];
+          copy[idx] = updated;
+          return copy;
+        }
+      }
+      return [ev, ...prev].slice(0, 3);
+    });
+
+    if (!mergedAsBatch) {
+      playNotifyChime(soundEnabledRef.current);
+      if (
+        document.hidden ||
+        ev.kind === "slate" ||
+        ev.kind === "milestone" ||
+        ev.kind === "test" ||
+        ev.kind === "doubt" ||
+        ev.kind === "proof" ||
+        (ev.kind === "status" && ev.title.toLowerCase().includes("call"))
+      ) {
+        showDesktopPopup(ev);
+      }
+    }
+
+    window.setTimeout(() => {
+      setLivePopups((prev) => prev.filter((x) => x.id !== ev.id));
+    }, 6500);
+  }, []);
+
+  const handleIncomingLive = useCallback((ev: LiveEvent) => {
+    if (sessionUser) {
+      if (seenIdsRef.current.has(ev.id)) return;
+      seenIdsRef.current.add(ev.id);
+      saveSeenEventIds(sessionUser, seenIdsRef.current);
+    }
+
+    const canBatch = ev.kind === "topic" || ev.kind === "program";
+    const now = Date.now();
+    setEphemeralEvents((prev) => {
+      if (prev.some((x) => x.id === ev.id)) return prev;
+      if (canBatch && prev.length > 0 && prev[0].from === ev.from && prev[0].kind === ev.kind && now - new Date(prev[0].createdAt).getTime() < BATCH_WINDOW_MS) {
+        const nextCount = (prev[0].count || 1) + 1;
+        return [{
+          ...prev[0],
+          title:
+            ev.kind === "program"
+              ? `💻 ${PARTNERS[ev.from].name} completed ${nextCount} programs`
+              : `✅ ${PARTNERS[ev.from].name} covered ${nextCount} topics`,
+          detail: `Latest: ${ev.detail}`,
+          count: nextCount,
+          createdAt: ev.createdAt
+        }, ...prev.slice(1)];
+      }
+      return [ev, ...prev].slice(0, 30);
+    });
+
+    showLivePopup(ev);
+  }, [sessionUser, showLivePopup]);
+
+  const emitLive = useCallback((
+    kind: LiveEvent["kind"],
+    title: string,
+    detail: string,
+    targetView?: ViewId,
+    sourceId?: string
+  ) => {
+    if (!sessionUser) return;
+    const ev: LiveEvent = {
+      id: uid("ev"),
+      from: sessionUser,
+      kind,
+      title,
+      detail,
+      targetView,
+      sourceId,
+      createdAt: new Date().toISOString()
+    };
+
+    seenIdsRef.current.add(ev.id);
+    saveSeenEventIds(sessionUser, seenIdsRef.current);
+
+    // 1) Instant live delivery via Supabase Broadcast + BroadcastChannel
+    liveHubRef.current.emit(ev);
+
+    // 2) Persist important events to synced Supabase state.activityLog (never lost if partner is offline!)
+    const isPersistent =
+      kind !== "online" &&
+      (kind !== "status" || title.toLowerCase().includes("call"));
+
+    if (isPersistent) {
+      const canBatch = kind === "topic" || kind === "program";
+      updateState((s) => {
+        if (!Array.isArray(s.activityLog)) s.activityLog = [];
+        const top = s.activityLog[0];
+        if (
+          canBatch &&
+          top &&
+          top.from === ev.from &&
+          top.kind === ev.kind &&
+          Date.now() - new Date(top.createdAt).getTime() < BATCH_WINDOW_MS
+        ) {
+          const nextCount = (top.count || 1) + 1;
+          s.activityLog[0] = {
+            ...top,
+            title:
+              ev.kind === "program"
+                ? `💻 ${PARTNERS[ev.from].name} completed ${nextCount} programs`
+                : `✅ ${PARTNERS[ev.from].name} covered ${nextCount} topics`,
+            detail: `Latest: ${ev.detail}`,
+            count: nextCount,
+            createdAt: ev.createdAt
+          };
+        } else {
+          s.activityLog.unshift(ev);
+          if (s.activityLog.length > 40) s.activityLog = s.activityLog.slice(0, 40);
+        }
+      });
+    } else {
+      // Keep ephemeral casual status changes in the sender's own bell too
+      setEphemeralEvents((prev) => [ev, ...prev].slice(0, 30));
+    }
+  }, [sessionUser, updateState]);
+
+  const combinedActivity = useMemo(
+    () => buildCombinedActivity(state, ephemeralEvents, clearedAt),
+    [state, ephemeralEvents, clearedAt]
+  );
+
+  // Guaranteed offline-proof catch-up: any unseen partner event arriving via Supabase DB sync pops up ONCE!
+  useEffect(() => {
+    if (!sessionUser) return;
+    const now = Date.now();
+    const unseenPartner = combinedActivity.filter((ev) => {
+      if (ev.from === sessionUser) return false;
+      if (seenIdsRef.current.has(ev.id)) return false;
+      return true;
+    });
+    if (unseenPartner.length === 0) return;
+
+    // Mark ALL unseen IDs as seen immediately so refreshes never replay pop-ups!
+    for (const ev of unseenPartner) seenIdsRef.current.add(ev.id);
+    saveSeenEventIds(sessionUser, seenIdsRef.current);
+
+    // Pop up at most the 2 newest recent items (prevents popup floods after being offline for days)
+    const highPriorityKinds = new Set(["slate", "doubt", "proof", "test", "milestone", "verify", "status"]);
+    const toPopup = unseenPartner
+      .filter((ev) => {
+        const ageMs = now - new Date(ev.createdAt).getTime();
+        if (highPriorityKinds.has(ev.kind)) return ageMs < 24 * 60 * 60 * 1000;
+        return ageMs < 10 * 60 * 1000;
+      })
+      .slice(0, 2)
+      .reverse();
+
+    toPopup.forEach((ev) => showLivePopup(ev));
+  }, [sessionUser, combinedActivity, showLivePopup]);
+
+  const unreadCount = useMemo(() => {
+    if (!sessionUser) return 0;
+    const seenCutoff = lastSeenAt ? new Date(lastSeenAt).getTime() : 0;
+    return combinedActivity.filter(
+      (ev) => ev.from !== sessionUser && new Date(ev.createdAt).getTime() > seenCutoff
+    ).length;
+  }, [sessionUser, combinedActivity, lastSeenAt]);
+
+  const handleSelectLiveEvent = useCallback((ev: LiveEvent) => {
+    if (ev.targetView) setView(ev.targetView);
+    setLivePopups((prev) => prev.filter((x) => x.id !== ev.id));
+    setBellOpen(false);
+    if (sessionUser) {
+      const nowIso = new Date().toISOString();
+      setLastSeenAt(nowIso);
+      saveLastSeenActivityAt(sessionUser, nowIso);
+    }
+  }, [sessionUser]);
+
   // Auto-connect Supabase on startup if saved
   useEffect(() => {
     const { supabaseUrl, supabaseAnonKey, roomId } = state.settings;
@@ -201,6 +413,7 @@ export function App() {
         setState((prev) => {
           const merged = mergeWithDefaults({
             ...remote,
+            activityLog: mergeActivityLogs(prev.activityLog, remote.activityLog),
             settings: {
               ...prev.settings,
               sprintStartDate: remote.settings?.sprintStartDate ?? prev.settings.sprintStartDate,
@@ -424,7 +637,7 @@ export function App() {
         onChange={(next) => {
           setMyStatus(next);
           const meta = STATUS_META[next];
-          emitLive("status", `${PARTNERS[active].name}: ${meta.emoji} ${meta.label}`, `Updated status while on ${curDay.code}.`);
+          emitLive("status", `${PARTNERS[active].name}: ${meta.emoji} ${meta.label}`, `Updated status while on ${curDay.code}.`, "today");
           showToast(`Status set to ${meta.emoji} ${meta.label}`);
         }}
       />
@@ -583,7 +796,9 @@ export function App() {
               presence={othersPresence[active === "binit" ? "arman" : "binit"]}
             />
             <ActivityBellButton
-              history={liveHistory}
+              activeUser={active}
+              history={combinedActivity}
+              unreadCount={unreadCount}
               open={bellOpen}
               desktopPerm={desktopPerm}
               onEnableDesktop={async () => {
@@ -591,8 +806,28 @@ export function App() {
                 setDesktopPerm(perm);
                 showToast(perm === "granted" ? "Desktop pop-ups enabled!" : "Browser blocked pop-ups — in-app pop-ups still work!");
               }}
-              onToggle={() => setBellOpen((o) => !o)}
-              onClear={() => setLiveHistory([])}
+              onToggle={() => {
+                setBellOpen((o) => {
+                  const nextOpen = !o;
+                  if (nextOpen && sessionUser) {
+                    const nowIso = new Date().toISOString();
+                    setLastSeenAt(nowIso);
+                    saveLastSeenActivityAt(sessionUser, nowIso);
+                  }
+                  return nextOpen;
+                });
+              }}
+              onClear={() => {
+                const nowIso = new Date().toISOString();
+                setClearedAt(nowIso);
+                setEphemeralEvents([]);
+                if (sessionUser) {
+                  saveClearedActivityAt(sessionUser, nowIso);
+                  setLastSeenAt(nowIso);
+                  saveLastSeenActivityAt(sessionUser, nowIso);
+                }
+              }}
+              onSelectEvent={handleSelectLiveEvent}
             />
             <div className="hidden xl:flex items-center gap-2 px-3 py-1.5 rounded-full text-xs font-mono font-semibold bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text-muted)]">
               <span className="w-2 h-2 rounded-full bg-amber-400 animate-pulse" />
@@ -722,7 +957,7 @@ export function App() {
               s.days[proofModal.dayId].checklist[proofModal.partnerId].build = true;
             });
             setProofModal(null);
-            emitLive("proof", `📤 ${PARTNERS[proofModal.partnerId].name} posted Proof!`, `Submitted work for ${DAYS.find((x) => x.id === proofModal.dayId)?.code || proofModal.dayId}.`);
+            emitLive("proof", `📤 ${PARTNERS[proofModal.partnerId].name} posted Proof!`, `Submitted work for ${DAYS.find((x) => x.id === proofModal.dayId)?.code || proofModal.dayId}.`, "work");
             showToast("Proof saved! Bug auto-added to STAR Bank.");
           }}
         />
@@ -747,7 +982,7 @@ export function App() {
             });
             setDoubtModalDay(null);
             setView("doubts");
-            emitLive("doubt", `❓ ${PARTNERS[active].name} raised a Doubt`, `${d.topic} (${DAYS.find((x) => x.id === d.dayId)?.code || d.dayId})`);
+            emitLive("doubt", `❓ ${PARTNERS[active].name} raised a Doubt`, `${d.topic} (${DAYS.find((x) => x.id === d.dayId)?.code || d.dayId})`, "doubts");
             showToast("Doubt posted!");
           }}
         />
@@ -799,7 +1034,11 @@ export function App() {
                 (remote) => {
                   suppressRemoteRef.current = true;
                   setState((prev) => {
-                    const merged = mergeWithDefaults({ ...remote, settings: { ...prev.settings } });
+                    const merged = mergeWithDefaults({
+                      ...remote,
+                      activityLog: mergeActivityLogs(prev.activityLog, remote.activityLog),
+                      settings: { ...prev.settings }
+                    });
                     saveLocalState(merged);
                     return merged;
                   });
@@ -868,6 +1107,7 @@ export function App() {
       <LivePopupStack
         popups={livePopups}
         onDismiss={(id) => setLivePopups((prev) => prev.filter((x) => x.id !== id))}
+        onSelect={handleSelectLiveEvent}
       />
 
       {/* Toast */}

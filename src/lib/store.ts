@@ -113,6 +113,7 @@ export function createDefaultState(): SprintState {
       pinnedUpdatedAt: null,
       messages: []
     },
+    activityLog: [],
     projects: {
       binit: emptyProjMap(),
       arman: emptyProjMap()
@@ -169,6 +170,7 @@ export function mergeWithDefaults(loaded: Partial<SprintState> | null | undefine
       pinnedUpdatedAt: loaded.slate?.pinnedUpdatedAt || null,
       messages: Array.isArray(loaded.slate?.messages) ? loaded.slate!.messages : []
     },
+    activityLog: Array.isArray(loaded.activityLog) ? loaded.activityLog : [],
     projects: {
       binit: { ...base.projects.binit, ...(loaded.projects?.binit || {}) },
       arman: { ...base.projects.arman, ...(loaded.projects?.arman || {}) }
@@ -328,6 +330,7 @@ export class RealtimeRoom {
       metrics: state.metrics,
       applications: state.applications,
       slate: state.slate,
+      activityLog: state.activityLog || [],
       projects: state.projects,
       hiringEdge: state.hiringEdge,
       vscodeChecks: state.vscodeChecks,

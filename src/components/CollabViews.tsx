@@ -25,7 +25,7 @@ import { DAYS, PARTNERS, TEACH_BACK_PHASES } from "../data/curriculum";
 import { safeUrl, uid } from "../lib/store";
 import { buildDailyTestBank, computeTestScore, getJumbledQuestions } from "../lib/testBank";
 import type { LiveEvent } from "../lib/presence";
-import type { DayDefinition, PartnerId, SprintState } from "../types";
+import type { DayDefinition, PartnerId, SprintState, ViewId } from "../types";
 
 function fmtDate(iso: string) {
   try {
@@ -423,7 +423,7 @@ export function TeachBackView({
   dayDef: DayDefinition;
   onUpdate: (fn: (s: SprintState) => void) => void;
   onToast: (msg: string) => void;
-  onEmitLive?: (kind: LiveEvent["kind"], title: string, detail: string) => void;
+  onEmitLive?: (kind: LiveEvent["kind"], title: string, detail: string, targetView?: ViewId, sourceId?: string) => void;
 }) {
   const ds = state.days[dayDef.id];
   const [teacher, setTeacher] = useState<PartnerId>("binit");
@@ -506,6 +506,9 @@ export function TeachBackView({
       onToast(`Only ${PARTNERS[other(pid)].name} can grade your test!`);
       return;
     }
+    const nextGrades = { ...ds.dailyTests[pid].grades, [qId]: grade };
+    const bankPreview = buildDailyTestBank(dayDef, ds);
+    const resPreview = computeTestScore(bankPreview, nextGrades);
     onUpdate((s) => {
       const day = s.days[dayDef.id];
       day.dailyTests[pid].grades[qId] = grade;
@@ -517,15 +520,17 @@ export function TeachBackView({
       if (res.recommendedRating) {
         day.quiz[`${pid}Rating`] = res.recommendedRating;
         day.dailyTests[pid].completed = true;
-        onEmitLive?.("test", `🏆 ${PARTNERS[pid].name} finished ${dayDef.code} Test!`, `Scored ${res.pts}/${res.total} (${res.pct}%) graded by ${PARTNERS[active].name}.`);
-        if (res.pct >= 80) {
-          confetti({ particleCount: 65, spread: 70, origin: { y: 0.65 } });
-          onToast(`${PARTNERS[pid].name} passed Daily Test: ${res.pts}/${res.total} (${res.pct}%)!`);
-        } else if (res.pct < 50) {
-          onToast(`${PARTNERS[pid].name}: ${res.pct}% — pinned for 20m re-teach tomorrow!`);
-        }
       }
     });
+    if (resPreview.recommendedRating) {
+      onEmitLive?.("test", `🏆 ${PARTNERS[pid].name} finished ${dayDef.code} Test!`, `Scored ${resPreview.pts}/${resPreview.total} (${resPreview.pct}%) graded by ${PARTNERS[active].name}.`, "teachback");
+      if (resPreview.pct >= 80) {
+        confetti({ particleCount: 65, spread: 70, origin: { y: 0.65 } });
+        onToast(`${PARTNERS[pid].name} passed Daily Test: ${resPreview.pts}/${resPreview.total} (${resPreview.pct}%)!`);
+      } else if (resPreview.pct < 50) {
+        onToast(`${PARTNERS[pid].name}: ${resPreview.pct}% — pinned for 20m re-teach tomorrow!`);
+      }
+    }
   };
 
   const renderScoreSummary = (pid: PartnerId, info: ReturnType<typeof computeTestScore>) => {

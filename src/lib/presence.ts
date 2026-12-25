@@ -1,5 +1,5 @@
 import type { RealtimeChannel, SupabaseClient } from "@supabase/supabase-js";
-import type { PartnerId } from "../types";
+import type { ActivityKind, ActivityLogEntry, PartnerId, ViewId } from "../types";
 
 export type StudyStatus = "studying" | "building" | "online" | "break" | "call" | "idle";
 
@@ -11,15 +11,7 @@ export interface PresenceInfo {
   updatedAt: string;
 }
 
-export interface LiveEvent {
-  id: string;
-  from: PartnerId;
-  kind: "online" | "status" | "topic" | "program" | "milestone" | "verify" | "proof" | "doubt" | "slate" | "test";
-  title: string;
-  detail: string;
-  count?: number; // For smart-batched pop-ups (e.g., 3 programs checked rapidly)
-  createdAt: string;
-}
+export type LiveEvent = ActivityLogEntry & { kind: ActivityKind; targetView?: ViewId };
 
 export const STATUS_META: Record<StudyStatus, { label: string; emoji: string; color: string; bg: string }> = {
   studying: { label: "Studying", emoji: "📚", color: "#34d399", bg: "rgba(52,211,153,0.16)" },
@@ -34,7 +26,52 @@ export const STATUS_META: Record<StudyStatus, { label: string; emoji: string; co
 export const ONLINE_COOLDOWN_MS = 5 * 60 * 1000;   // 5 min: opening/refreshing 10x in 2 min => ONLY 1 pop-up!
 export const STATUS_COOLDOWN_MS = 45 * 1000;       // 45s between casual status pop-ups
 export const CALL_COOLDOWN_MS = 20 * 1000;         // 20s for urgent "Ready for Call" pings
+export const SLATE_EDIT_COOLDOWN_MS = 60 * 1000;   // 60s cooldown for Joint Pinned Slate edit alerts
 export const BATCH_WINDOW_MS = 6 * 1000;           // 6s: rapid checks merge into ONE pop-up!
+
+export function loadSeenEventIds(me: PartnerId): Set<string> {
+  try {
+    const raw = localStorage.getItem(`ai_sprint_seen_evs_${me}`);
+    const arr = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(arr) ? arr.slice(-250) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+export function saveSeenEventIds(me: PartnerId, ids: Set<string>) {
+  try {
+    localStorage.setItem(`ai_sprint_seen_evs_${me}`, JSON.stringify(Array.from(ids).slice(-250)));
+  } catch { /* noop */ }
+}
+
+export function loadLastSeenActivityAt(me: PartnerId): string {
+  try {
+    return localStorage.getItem(`ai_sprint_last_seen_at_${me}`) || "";
+  } catch {
+    return "";
+  }
+}
+
+export function saveLastSeenActivityAt(me: PartnerId, iso: string) {
+  try {
+    localStorage.setItem(`ai_sprint_last_seen_at_${me}`, iso);
+  } catch { /* noop */ }
+}
+
+export function loadClearedActivityAt(me: PartnerId): string {
+  try {
+    return localStorage.getItem(`ai_sprint_cleared_at_${me}`) || "";
+  } catch {
+    return "";
+  }
+}
+
+export function saveClearedActivityAt(me: PartnerId, iso: string) {
+  try {
+    localStorage.setItem(`ai_sprint_cleared_at_${me}`, iso);
+  } catch { /* noop */ }
+}
 
 export function canEmitOnlineNow(me: PartnerId): boolean {
   try {
@@ -113,6 +150,7 @@ export class LiveCoStudyHub {
   private seenIds = new Set<string>();
   private lastByBucket = new Map<string, number>();
   private lastPresence: PresenceInfo | null = null;
+  private pendingBroadcasts: LiveEvent[] = [];
   private subscribed = false;
 
   private shouldDeliver(ev: LiveEvent): boolean {
@@ -201,6 +239,13 @@ export class LiveCoStudyHub {
           if (status === "SUBSCRIBED" && this.channel && this.lastPresence) {
             this.subscribed = true;
             try { await this.channel.track(this.lastPresence); } catch { /* noop */ }
+            if (this.pendingBroadcasts.length > 0) {
+              const queued = [...this.pendingBroadcasts];
+              this.pendingBroadcasts = [];
+              for (const q of queued) {
+                this.channel.send({ type: "broadcast", event: "activity", payload: q }).catch(() => {});
+              }
+            }
             if (onlineAnnouncement && canEmitOnlineNow(me)) {
               this.emit(onlineAnnouncement);
             }
@@ -219,22 +264,25 @@ export class LiveCoStudyHub {
     }
   }
 
-  emit(ev: Omit<LiveEvent, "id" | "createdAt">) {
+  emit(ev: Omit<LiveEvent, "id" | "createdAt"> & { id?: string; createdAt?: string }) {
     const full: LiveEvent = {
       ...ev,
-      id: `ev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
-      createdAt: new Date().toISOString()
+      id: ev.id || `ev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
+      createdAt: ev.createdAt || new Date().toISOString()
     };
     this.seenIds.add(full.id);
     try { this.bc?.postMessage({ type: "event", payload: full }); } catch { /* noop */ }
     if (this.channel && this.subscribed) {
       this.channel.send({ type: "broadcast", event: "activity", payload: full }).catch(() => {});
+    } else if (ev.kind !== "online") {
+      this.pendingBroadcasts = [...this.pendingBroadcasts.slice(-9), full];
     }
     return full;
   }
 
   disconnect() {
     this.subscribed = false;
+    this.pendingBroadcasts = [];
     try { this.bc?.close(); } catch { /* noop */ }
     this.bc = null;
     if (this.client && this.channel) {

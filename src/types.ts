@@ -252,6 +252,20 @@ export interface SprintSettings {
   passwordHashes: Record<PartnerId, string>;
 }
 
+export type ActivityKind = "online" | "status" | "topic" | "program" | "milestone" | "verify" | "proof" | "doubt" | "slate" | "test";
+
+export interface ActivityLogEntry {
+  id: string;
+  from: PartnerId;
+  kind: ActivityKind;
+  title: string;
+  detail: string;
+  count?: number;
+  targetView?: ViewId;
+  sourceId?: string;
+  createdAt: string;
+}
+
 export interface SprintState {
   version: number;
   updatedAt: string;
@@ -263,6 +277,7 @@ export interface SprintState {
   metrics: MetricSnapshot[];
   applications: JobApplication[];
   slate: SharedSlate;
+  activityLog?: ActivityLogEntry[];
   projects: Record<PartnerId, Record<string, ProjectUserState>>;
   hiringEdge: Record<PartnerId, Record<string, boolean>>;
   vscodeChecks: Record<PartnerId, Record<string, boolean>>;
