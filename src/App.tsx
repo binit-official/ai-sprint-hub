@@ -8,6 +8,7 @@ import {
   ChevronRight,
   Command,
   HelpCircle,
+  Laptop,
   LogOut,
   Map,
   Menu,
@@ -35,6 +36,7 @@ import type { PartnerId, SprintState, SyncStatus, ViewId } from "./types";
 import { LoginScreen } from "./components/LoginScreen";
 import { TodayView } from "./components/TodayView";
 import { SlateView } from "./components/SlateView";
+import { VscodeSetupView } from "./components/VscodeSetupView";
 import { ProjectsView } from "./components/ProjectsView";
 import { DoubtsView, TeachBackView, WorkView } from "./components/CollabViews";
 import { JobsView, RoadmapView, StoriesView } from "./components/CareerViews";
@@ -194,6 +196,7 @@ export function App() {
 
   const navItems: { id: ViewId; label: string; icon: React.ReactNode; badge?: string | number; warn?: boolean }[] = [
     { id: "today", label: "Today", icon: <Calendar className="w-4 h-4" />, badge: curDay.code.replace("Day ", "D") },
+    { id: "setup", label: "VS Code & Jupyter", icon: <Laptop className="w-4 h-4" />, badge: "16" },
     { id: "slate", label: "Shared Slate", icon: <MessageSquareText className="w-4 h-4" />, badge: state.slate.messages.length, warn: state.slate.messages.some((m) => m.pinned && m.tag === "blocker") },
     { id: "projects", label: "Projects & Agents", icon: <Rocket className="w-4 h-4" />, badge: 6 },
     { id: "work", label: "Share Work", icon: <Upload className="w-4 h-4" />, badge: stats.proofs },
@@ -462,6 +465,9 @@ export function App() {
                   onSelectDay={(idx) => updateState((s) => { s.settings.currentDayIndex = idx; })}
                   onToast={showToast}
                 />
+              )}
+              {view === "setup" && (
+                <VscodeSetupView state={state} onUpdate={updateState} onToast={showToast} />
               )}
               {view === "slate" && (
                 <SlateView state={state} onUpdate={updateState} onToast={showToast} />

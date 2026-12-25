@@ -120,6 +120,10 @@ export function createDefaultState(): SprintState {
     hiringEdge: {
       binit: {},
       arman: {}
+    },
+    vscodeChecks: {
+      binit: {},
+      arman: {}
     }
   };
 }
@@ -172,6 +176,10 @@ export function mergeWithDefaults(loaded: Partial<SprintState> | null | undefine
     hiringEdge: {
       binit: { ...base.hiringEdge.binit, ...(loaded.hiringEdge?.binit || {}) },
       arman: { ...base.hiringEdge.arman, ...(loaded.hiringEdge?.arman || {}) }
+    },
+    vscodeChecks: {
+      binit: { ...base.vscodeChecks.binit, ...(loaded.vscodeChecks?.binit || {}) },
+      arman: { ...base.vscodeChecks.arman, ...(loaded.vscodeChecks?.arman || {}) }
     }
   };
 
@@ -322,6 +330,7 @@ export class RealtimeRoom {
       slate: state.slate,
       projects: state.projects,
       hiringEdge: state.hiringEdge,
+      vscodeChecks: state.vscodeChecks,
       settings: {
         sprintStartDate: state.settings.sprintStartDate,
         teachBackTime: state.settings.teachBackTime,

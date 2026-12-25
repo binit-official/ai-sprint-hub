@@ -1,5 +1,5 @@
 export type PartnerId = "binit" | "arman";
-export type ViewId = "today" | "slate" | "projects" | "work" | "doubts" | "teachback" | "roadmap" | "stories" | "jobs";
+export type ViewId = "today" | "slate" | "setup" | "projects" | "work" | "doubts" | "teachback" | "roadmap" | "stories" | "jobs";
 export type ProjectStatus = "planned" | "building" | "live" | "resume";
 export type ProjectKind = "project" | "agent";
 
@@ -265,6 +265,7 @@ export interface SprintState {
   slate: SharedSlate;
   projects: Record<PartnerId, Record<string, ProjectUserState>>;
   hiringEdge: Record<PartnerId, Record<string, boolean>>;
+  vscodeChecks: Record<PartnerId, Record<string, boolean>>;
 }
 
 export interface SyncStatus {

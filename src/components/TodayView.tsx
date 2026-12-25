@@ -612,22 +612,34 @@ export function TodayView({
         </section>
       )}
 
-      {/* Copyable Commands + Contract */}
+      {/* VS Code + Jupyter Visual Workflow Box + Contract */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {playbook && (
           <section className="glass-card p-5 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
               <div className="flex items-center gap-2">
                 <Terminal className="w-4 h-4 text-[var(--binit)]" />
-                <h3 className="font-bold text-sm">Exact Commands (<code className="font-mono text-xs">{playbook.folder}</code>)</h3>
+                <h3 className="font-bold text-sm">VS Code &amp; Jupyter Workflow (<code className="font-mono text-xs">{playbook.folder}</code>)</h3>
               </div>
-              <button
-                onClick={() => copyText(playbook.commands.join("\n"), "Commands copied!")}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[var(--surface-2)] border border-[var(--border)] hover:bg-[var(--surface-hover)] cursor-pointer"
-              >
-                <Copy className="w-3 h-3" /> Copy All
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  onClick={() => onNavigate("setup")}
+                  className="px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer"
+                  style={{ background: "var(--binit-soft)", color: "var(--binit)" }}
+                >
+                  Setup Lab
+                </button>
+                <button
+                  onClick={() => copyText(playbook.commands.join("\n"), "Notes copied!")}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[var(--surface-2)] border border-[var(--border)] hover:bg-[var(--surface-hover)] cursor-pointer"
+                >
+                  <Copy className="w-3 h-3" /> Copy
+                </button>
+              </div>
             </div>
+            <p className="text-[11.5px] text-[var(--text-muted)] leading-snug">
+              Run <b><code>.ipynb</code> notebooks</b> with <b>Shift+Enter</b> (kernel: <code>AI Sprint (Python 3.13)</code>), run <b><code>.py</code> files</b> with the top-right <b>▶ Play</b> button, debug with <b>F5</b>, and test APIs with <b>Thunder Client</b>!
+            </p>
             <pre className="rounded-xl p-3 text-xs font-mono overflow-x-auto leading-relaxed" style={{ background: "var(--code-bg)", color: "#e2e8f0", border: "1px solid var(--border)" }}>
               {playbook.commands.join("\n")}
             </pre>

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowRight, BookOpen, Calendar, HelpCircle, Briefcase, MessageSquareText, Mic, Rocket, Search, Upload } from "lucide-react";
+import { ArrowRight, BookOpen, Calendar, HelpCircle, Briefcase, Laptop, MessageSquareText, Mic, Rocket, Search, Upload } from "lucide-react";
 import { DAYS } from "../data/curriculum";
 import { formatShortDate } from "../lib/dates";
 import type { ViewId } from "../types";
@@ -30,6 +30,7 @@ export function CommandPalette({ open, startDate, onClose, onNavigate, onSelectD
 
   const items = useMemo<CmdItem[]>(() => {
     const actions: CmdItem[] = [
+      { id: "act-setup", label: "Open VS Code & Jupyter Setup Lab", hint: "16 Extensions", group: "Quick Actions", icon: <Laptop className="w-4 h-4" />, run: () => onNavigate("setup") },
       { id: "act-slate", label: "Open Shared Slate & Message Box", hint: "Joint Notes", group: "Quick Actions", icon: <MessageSquareText className="w-4 h-4" />, run: () => onNavigate("slate") },
       { id: "act-projects", label: "Open Projects & Agents (Resume Builds)", hint: "6 Blueprints", group: "Quick Actions", icon: <Rocket className="w-4 h-4" />, run: () => onNavigate("projects") },
       { id: "act-proof", label: "Submit My Daily Proof", hint: "Share Work", group: "Quick Actions", icon: <Upload className="w-4 h-4" />, run: onOpenProof },

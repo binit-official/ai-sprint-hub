@@ -22,12 +22,12 @@ export const TEACH_BACK_PHASES = [
 ];
 
 export const DAY0_CHECKLIST = [
-  { id: "d0-python", label: "Install Python 3.11+, uv, VS Code & Git" },
-  { id: "d0-docker", label: "Install Docker Desktop & Ollama (pull 1–3B model)" },
-  { id: "d0-repo", label: "Create shared GitHub repo with branch protection (1 PR review)" },
-  { id: "d0-config", label: "Add pyproject.toml, .gitignore, .env.example, pre-commit (ruff + gitleaks)" },
-  { id: "d0-api", label: "Set up LLM API key with billing cap ($10–30 total sprint budget)" },
-  { id: "d0-colab", label: "Create Google Colab / Kaggle account for Day 23 fine-tuning" }
+  { id: "d0-python", label: "Open ai-33-days-workspace in VS Code & select kernel: AI Sprint (Python 3.13)" },
+  { id: "d0-exts", label: "Install recommended VS Code extensions (Python, Pylance, Jupyter, Data Wrangler, Ruff, Thunder Client)" },
+  { id: "d0-nb", label: "Open notebooks/P1_Python_Starter.ipynb & press Shift+Enter on cell 1" },
+  { id: "d0-repo", label: "Create shared GitHub repo & connect via VS Code Source Control tab" },
+  { id: "d0-api", label: "Set up LLM API key inside .env with billing cap ($10–30 total budget)" },
+  { id: "d0-colab", label: "Open Google Colab account (free T4 GPU) for Day 23 notebook training" }
 ];
 
 export const DAYS: DayDefinition[] = [
