@@ -43,6 +43,8 @@ import { JobsView, RoadmapView, StoriesView } from "./components/CareerViews";
 import { CommandPalette } from "./components/CommandPalette";
 import { AppModal, DoubtModal, MetricModal, ProofModal, SettingsModal } from "./components/Modals";
 import { ActivityBellButton, LivePopupStack, MyStatusSelector, PartnerPresencePill } from "./components/LiveBanner";
+import { CallHeaderButtons, CallOverlay } from "./components/CallOverlay";
+import { WebRTCCallController, type CallSnapshot } from "./lib/webrtc";
 import {
   BATCH_WINDOW_MS,
   getNotificationPermission,
@@ -154,6 +156,25 @@ export function App() {
   const [desktopPerm, setDesktopPerm] = useState<NotificationPermission | "unsupported">(() => getNotificationPermission());
   const soundEnabledRef = useRef(state.settings.soundEnabled);
   soundEnabledRef.current = state.settings.soundEnabled;
+
+  // WebRTC Peer-to-Peer Audio / Video / Screen Share Call state
+  const [callSnap, setCallSnap] = useState<CallSnapshot>({
+    phase: "idle",
+    mode: "audio",
+    peer: null,
+    callId: null,
+    micOn: true,
+    camOn: false,
+    screenOn: false,
+    remoteCamOn: false,
+    remoteScreenOn: false,
+    startedAt: null,
+    notice: null,
+    error: null,
+    localStream: null,
+    remoteStream: null
+  });
+  const callCtrlRef = useRef<WebRTCCallController | null>(null);
 
   // Reload per-user notification read/seen cursors when switching accounts
   useEffect(() => {
@@ -537,6 +558,64 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sessionUser, syncStatus.mode === "live", state.settings.roomId]);
 
+  // Keep WebRTC sound setting synced
+  useEffect(() => {
+    callCtrlRef.current?.setSoundEnabled(state.settings.soundEnabled);
+  }, [state.settings.soundEnabled]);
+
+  // Initialize & connect WebRTC Call signaling over existing Supabase Realtime
+  useEffect(() => {
+    if (!sessionUser) {
+      callCtrlRef.current?.destroy();
+      callCtrlRef.current = null;
+      return;
+    }
+    if (!callCtrlRef.current) {
+      callCtrlRef.current = new WebRTCCallController(
+        (snap) => setCallSnap(snap),
+        {
+          onIncomingAlert: (from, mode) => {
+            showDesktopPopup({
+              id: `ring_${Date.now()}`,
+              from,
+              kind: "status",
+              title: `📞 ${PARTNERS[from].name} is calling!`,
+              detail: mode === "video" ? "Incoming Video Call — click to answer!" : "Incoming Audio Call — click to answer!",
+              createdAt: new Date().toISOString()
+            });
+          },
+          onMissedCall: (peer, mode, dir) => {
+            const label = mode === "video" ? "Video Call" : "Audio Call";
+            if (dir === "in") {
+              showToast(`Missed ${label} from ${PARTNERS[peer].name}`);
+            } else {
+              emitLive(
+                "status",
+                `📞 Missed ${label} from ${PARTNERS[sessionUser].name}`,
+                `Tried calling you while on ${curDay.code} — ping back when ready!`,
+                "today"
+              );
+            }
+          }
+        }
+      );
+      callCtrlRef.current.setSoundEnabled(soundEnabledRef.current);
+    }
+    callCtrlRef.current.connect(
+      roomRef.current.getClient(),
+      state.settings.roomId || "binit-arman-2026",
+      sessionUser
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionUser, syncStatus.mode === "live", state.settings.roomId]);
+
+  useEffect(() => {
+    return () => {
+      callCtrlRef.current?.destroy();
+      callCtrlRef.current = null;
+    };
+  }, []);
+
   // Update presence live when user changes status, view, or day
   useEffect(() => {
     if (!sessionUser) return;
@@ -814,6 +893,20 @@ export function App() {
             <PartnerPresencePill
               partnerId={active === "binit" ? "arman" : "binit"}
               presence={othersPresence[active === "binit" ? "arman" : "binit"]}
+            />
+            <CallHeaderButtons
+              partnerId={active === "binit" ? "arman" : "binit"}
+              partnerOnline={Boolean(othersPresence[active === "binit" ? "arman" : "binit"])}
+              inCall={callSnap.phase !== "idle" && callSnap.phase !== "ended" && callSnap.phase !== "error"}
+              onStartCall={(peer, mode) => {
+                callCtrlRef.current?.startCall(peer, mode);
+                emitLive(
+                  "status",
+                  `📞 ${PARTNERS[active].name} started a ${mode === "video" ? "Video" : "Audio"} Call`,
+                  `Ringing ${PARTNERS[peer].name}…`,
+                  "today"
+                );
+              }}
             />
             <ActivityBellButton
               activeUser={active}
@@ -1131,6 +1224,19 @@ export function App() {
         popups={livePopups}
         onDismiss={(id) => setLivePopups((prev) => prev.filter((x) => x.id !== id))}
         onSelect={handleSelectLiveEvent}
+      />
+
+      {/* WebRTC Audio / Video / Screen Share Call Overlay */}
+      <CallOverlay
+        snap={callSnap}
+        roomId={state.settings.roomId || "binit-arman-2026"}
+        onAnswer={(mode) => callCtrlRef.current?.answerCall(mode)}
+        onDecline={() => callCtrlRef.current?.declineCall()}
+        onHangUp={() => callCtrlRef.current?.hangUp()}
+        onToggleMic={() => callCtrlRef.current?.toggleMic()}
+        onToggleCam={() => callCtrlRef.current?.toggleCamera()}
+        onToggleScreen={() => callCtrlRef.current?.toggleScreenShare()}
+        onDismiss={() => callCtrlRef.current?.dismissEnded()}
       />
 
       {/* Toast */}
