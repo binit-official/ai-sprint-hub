@@ -152,45 +152,68 @@ export function PendingSwapsBanner({
       target.resolvedAt = new Date().toISOString();
 
       if (decision === "accepted") {
-        if (!s.swappedTopics) s.swappedTopics = {};
-        const takeList = req.takeItems && req.takeItems.length > 0 ? req.takeItems : [req.takeItem];
-        const giveList = req.giveItems && req.giveItems.length > 0 ? req.giveItems : (req.giveItem ? [req.giveItem] : []);
-
-        // Move every takeItem from `req.to` -> `req.from`
-        for (const it of takeList) {
-          const takeKey = swapSlotKeyOf(it.sourceDayId, it.originalOwner, it.topicKey);
-          s.swappedTopics[takeKey] = {
-            owner: req.from,
-            originalOwner: it.originalOwner,
-            swapId: req.id,
-            title: it.title,
-            tag: it.tag,
-            dayId: it.sourceDayId,
-            topicKey: it.topicKey
-          };
-          for (const q of s.catchUpQueue || []) {
-            if (q.sourceDayId === it.sourceDayId && q.itemKey === it.topicKey && q.checkOwner === it.originalOwner) {
-              q.owner = req.from;
+        if (req.mode === "revert" && req.revertSwapId) {
+          const origSwap = (s.swapRequests || []).find((x) => x.id === req.revertSwapId);
+          if (origSwap) {
+            origSwap.status = "reverted";
+            origSwap.resolvedAt = new Date().toISOString();
+          }
+          if (s.swappedTopics) {
+            for (const k of Object.keys(s.swappedTopics)) {
+              if (s.swappedTopics[k].swapId === req.revertSwapId) {
+                const orig = s.swappedTopics[k];
+                for (const q of s.catchUpQueue || []) {
+                  if (q.sourceDayId === orig.dayId && q.itemKey === orig.topicKey && q.checkOwner === orig.originalOwner) {
+                    q.owner = orig.originalOwner;
+                  }
+                }
+                delete s.swappedTopics[k];
+              }
             }
           }
-        }
+        } else {
+          if (!s.swappedTopics) s.swappedTopics = {};
+          const takeList = req.takeItems && req.takeItems.length > 0 ? req.takeItems : [req.takeItem];
+          const giveList = req.giveItems && req.giveItems.length > 0 ? req.giveItems : (req.giveItem ? [req.giveItem] : []);
 
-        // If swap mode, move every giveItem from `req.from` -> `req.to`
-        if (req.mode === "swap") {
-          for (const it of giveList) {
-            const giveKey = swapSlotKeyOf(it.sourceDayId, it.originalOwner, it.topicKey);
-            s.swappedTopics[giveKey] = {
-              owner: req.to,
-              originalOwner: it.originalOwner,
-              swapId: req.id,
-              title: it.title,
-              tag: it.tag,
-              dayId: it.sourceDayId,
-              topicKey: it.topicKey
-            };
-            for (const q of s.catchUpQueue || []) {
-              if (q.sourceDayId === it.sourceDayId && q.itemKey === it.topicKey && q.checkOwner === it.originalOwner) {
-                q.owner = req.to;
+          // Move every takeItem from `req.to` -> `req.from` (for swap or takeover)
+          if (req.mode === "swap" || req.mode === "takeover") {
+            for (const it of takeList) {
+              const takeKey = swapSlotKeyOf(it.sourceDayId, it.originalOwner, it.topicKey);
+              s.swappedTopics[takeKey] = {
+                owner: req.from,
+                originalOwner: it.originalOwner,
+                swapId: req.id,
+                title: it.title,
+                tag: it.tag,
+                dayId: it.sourceDayId,
+                topicKey: it.topicKey
+              };
+              for (const q of s.catchUpQueue || []) {
+                if (q.sourceDayId === it.sourceDayId && q.itemKey === it.topicKey && q.checkOwner === it.originalOwner) {
+                  q.owner = req.from;
+                }
+              }
+            }
+          }
+
+          // Move every giveItem from `req.from` -> `req.to` (for swap or one-way give!)
+          if (req.mode === "swap" || req.mode === "give") {
+            for (const it of giveList) {
+              const giveKey = swapSlotKeyOf(it.sourceDayId, it.originalOwner, it.topicKey);
+              s.swappedTopics[giveKey] = {
+                owner: req.to,
+                originalOwner: it.originalOwner,
+                swapId: req.id,
+                title: it.title,
+                tag: it.tag,
+                dayId: it.sourceDayId,
+                topicKey: it.topicKey
+              };
+              for (const q of s.catchUpQueue || []) {
+                if (q.sourceDayId === it.sourceDayId && q.itemKey === it.topicKey && q.checkOwner === it.originalOwner) {
+                  q.owner = req.to;
+                }
               }
             }
           }
@@ -198,26 +221,39 @@ export function PendingSwapsBanner({
       }
     });
 
+    const kindWord =
+      req.mode === "revert"
+        ? "revert request"
+        : req.mode === "give"
+          ? "task handoff"
+          : req.mode === "takeover"
+            ? "take-over"
+            : "swap";
+
     if (decision === "accepted") {
       onEmitLive?.(
         "swap",
-        `⇄ ${PARTNERS[active].name} accepted your ${req.mode === "takeover" ? "take-over" : "swap"}!`,
-        `Tasks flipped on ${dayCode(req.takeItem.sourceDayId)}. Original owners verify at Teach-Back!`,
+        req.mode === "revert"
+          ? `↩ ${PARTNERS[active].name} approved reverting the swap!`
+          : `⇄ ${PARTNERS[active].name} accepted your ${kindWord}!`,
+        req.mode === "revert"
+          ? `Topics restored to original owners on ${dayCode(req.takeItem.sourceDayId)}.`
+          : `Tasks flipped on ${dayCode(req.takeItem.sourceDayId)}. Original owners verify at Teach-Back!`,
         "today",
         req.id
       );
-      onToast("Mutual swap approved! Ownership flipped.");
+      onToast(req.mode === "revert" ? "Revert approved — original owners restored!" : `Mutual ${kindWord} approved!`);
     } else if (decision === "declined") {
       onEmitLive?.(
         "swap",
-        `✗ ${PARTNERS[active].name} declined the swap`,
-        `Original tasks stay as planned on ${dayCode(req.takeItem.sourceDayId)}.`,
+        `✗ ${PARTNERS[active].name} declined the ${kindWord}`,
+        `Tasks remain unchanged on ${dayCode(req.takeItem.sourceDayId)}.`,
         "today",
         req.id
       );
-      onToast("Swap declined.");
+      onToast(`Declined ${kindWord}.`);
     } else {
-      onToast("Swap request cancelled.");
+      onToast("Request cancelled.");
     }
   };
 
@@ -238,8 +274,20 @@ export function PendingSwapsBanner({
               <div className="space-y-1 min-w-0 flex-1">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-[var(--surface-solid)] text-[var(--arman)] border border-[var(--arman-border)]">
-                    {req.mode === "takeover" ? <HandHeart className="w-3 h-3" /> : <ArrowLeftRight className="w-3 h-3" />}
-                    {req.mode === "takeover" ? "Take-Over Proposal" : "Mutual Swap Request"}
+                    {req.mode === "revert" ? (
+                      <RotateCcw className="w-3 h-3" />
+                    ) : req.mode === "takeover" ? (
+                      <HandHeart className="w-3 h-3" />
+                    ) : (
+                      <ArrowLeftRight className="w-3 h-3" />
+                    )}
+                    {req.mode === "revert"
+                      ? "Revert Request"
+                      : req.mode === "give"
+                        ? "Give Task(s) Proposal"
+                        : req.mode === "takeover"
+                          ? "Take-Over Proposal"
+                          : "Mutual Swap Request"}
                   </span>
                   <span className="text-[11px] font-mono text-[var(--text-faint)]">
                     {dayCode(req.takeItem.sourceDayId)}
@@ -253,6 +301,24 @@ export function PendingSwapsBanner({
                   {(() => {
                     const takeList = req.takeItems && req.takeItems.length > 0 ? req.takeItems : [req.takeItem];
                     const giveList = req.giveItems && req.giveItems.length > 0 ? req.giveItems : (req.giveItem ? [req.giveItem] : []);
+                    if (req.mode === "revert") {
+                      return (
+                        <div>
+                          <strong className="text-amber-300">Revert back to original owners:</strong>{" "}
+                          <span>{takeList.map((i) => i.title).join(" · ")}</span>
+                        </div>
+                      );
+                    }
+                    if (req.mode === "give") {
+                      return (
+                        <div>
+                          <strong style={{ color: "var(--binit)" }}>
+                            {PARTNERS[req.from].name} gives{req.scope === "entire" ? ` ALL (${giveList.length})` : giveList.length > 1 ? ` (${giveList.length})` : ""} to {PARTNERS[req.to].name}:
+                          </strong>{" "}
+                          <span>{giveList.map((i) => i.title).join(" · ")}</span>
+                        </div>
+                      );
+                    }
                     return (
                       <>
                         <div>
@@ -285,7 +351,8 @@ export function PendingSwapsBanner({
                       onClick={() => respond(req, "accepted")}
                       className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer bg-emerald-500 hover:bg-emerald-400 text-slate-950 transition"
                     >
-                      <Check className="w-3.5 h-3.5" /> Accept
+                      <Check className="w-3.5 h-3.5" />{" "}
+                      {req.mode === "revert" ? "Approve Revert" : req.mode === "give" ? "Accept Task(s)" : "Accept"}
                     </button>
                     <button
                       onClick={() => respond(req, "declined")}
@@ -1030,7 +1097,7 @@ export function SwapModal({
   dayDef: DayDefinition;
   defaultTargetTopicKey?: string;
   defaultTargetOwner?: PartnerId;
-  defaultMode?: "swap" | "takeover";
+  defaultMode?: "swap" | "takeover" | "give";
   defaultScope?: "selective" | "entire";
   onClose: () => void;
   onUpdate: (fn: (s: SprintState) => void) => void;
@@ -1049,7 +1116,7 @@ export function SwapModal({
     [dayDef, state.swappedTopics, partner]
   );
 
-  const [mode, setMode] = useState<"swap" | "takeover">(defaultMode);
+  const [mode, setMode] = useState<"swap" | "takeover" | "give">(defaultMode);
   const [scope, setScope] = useState<"selective" | "entire">(defaultScope);
   const [giveKeys, setGiveKeys] = useState<string[]>(() => {
     if (defaultTargetOwner === active && defaultTargetTopicKey) return [defaultTargetTopicKey];
@@ -1070,31 +1137,35 @@ export function SwapModal({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (chosenTake.length === 0) {
+    if ((mode === "swap" || mode === "takeover") && chosenTake.length === 0) {
       onToast(`Pick at least 1 topic from ${PARTNERS[partner].name} to take.`);
       return;
     }
-    if (mode === "swap" && chosenGive.length === 0) {
-      onToast(`Pick at least 1 of your topics to swap (or switch to Take-Over).`);
+    if ((mode === "swap" || mode === "give") && chosenGive.length === 0) {
+      onToast(mode === "give" ? "Pick at least 1 of your topics to give." : `Pick at least 1 of your topics to swap (or switch to Take-Over).`);
       return;
     }
     const reqId = uid("sw");
-    const takeRefs = chosenTake.map((t) => ({
-      sourceDayId: t.dayId,
-      topicKey: t.topicKey,
-      originalOwner: t.originalOwner,
-      title: t.text,
-      tag: t.tag
-    }));
-    const giveRefs = mode === "swap"
-      ? chosenGive.map((t) => ({
-          sourceDayId: t.dayId,
-          topicKey: t.topicKey,
-          originalOwner: t.originalOwner,
-          title: t.text,
-          tag: t.tag
-        }))
-      : [];
+    const takeRefs =
+      mode === "give"
+        ? []
+        : chosenTake.map((t) => ({
+            sourceDayId: t.dayId,
+            topicKey: t.topicKey,
+            originalOwner: t.originalOwner,
+            title: t.text,
+            tag: t.tag
+          }));
+    const giveRefs =
+      mode === "takeover"
+        ? []
+        : chosenGive.map((t) => ({
+            sourceDayId: t.dayId,
+            topicKey: t.topicKey,
+            originalOwner: t.originalOwner,
+            title: t.text,
+            tag: t.tag
+          }));
 
     const req: SwapRequest = {
       id: reqId,
@@ -1103,9 +1174,9 @@ export function SwapModal({
       mode,
       scope,
       giveItem: giveRefs[0],
-      takeItem: takeRefs[0],
+      takeItem: mode === "give" ? giveRefs[0] : takeRefs[0],
       giveItems: giveRefs.length > 0 ? giveRefs : undefined,
-      takeItems: takeRefs,
+      takeItems: takeRefs.length > 0 ? takeRefs : undefined,
       note: note.trim(),
       status: "pending",
       createdAt: new Date().toISOString()
@@ -1116,13 +1187,18 @@ export function SwapModal({
       s.swapRequests.unshift(req);
     });
 
-    const takeLabel = scope === "entire" ? `ALL ${takeRefs.length} topics` : `${takeRefs.length} topic${takeRefs.length > 1 ? "s" : ""}`;
+    const primaryList = mode === "give" ? giveRefs : takeRefs;
+    const countLabel = scope === "entire" ? `ALL ${primaryList.length} topics` : `${primaryList.length} topic${primaryList.length > 1 ? "s" : ""}`;
     onEmitLive?.(
       "swap",
-      `⇄ ${PARTNERS[active].name} requested a ${mode === "takeover" ? "take-over" : "mutual swap"} (${takeLabel})`,
-      mode === "swap"
-        ? `Take: ${takeRefs.map((x) => x.title.slice(0, 32)).join(", ")} ↔ Give: ${giveRefs.map((x) => x.title.slice(0, 32)).join(", ")}`
-        : `Offers to cover ${takeLabel}: ${takeRefs.map((x) => x.title.slice(0, 36)).join(", ")}`,
+      mode === "give"
+        ? `🎁 ${PARTNERS[active].name} wants to give you ${countLabel}`
+        : `⇄ ${PARTNERS[active].name} requested a ${mode === "takeover" ? "take-over" : "mutual swap"} (${countLabel})`,
+      mode === "give"
+        ? `Offers to hand over: ${giveRefs.map((x) => x.title.slice(0, 36)).join(", ")}`
+        : mode === "swap"
+          ? `Take: ${takeRefs.map((x) => x.title.slice(0, 32)).join(", ")} ↔ Give: ${giveRefs.map((x) => x.title.slice(0, 32)).join(", ")}`
+          : `Offers to cover ${countLabel}: ${takeRefs.map((x) => x.title.slice(0, 36)).join(", ")}`,
       "today",
       reqId
     );
@@ -1154,15 +1230,15 @@ export function SwapModal({
         </div>
 
         <div className="p-5 space-y-4 overflow-y-auto">
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-3 gap-2">
             <button
               type="button"
               onClick={() => setMode("swap")}
               className="p-2.5 rounded-xl border text-left cursor-pointer"
               style={mode === "swap" ? { background: "var(--arman-soft)", borderColor: "var(--arman)" } : { background: "var(--surface-2)", borderColor: "var(--border)" }}
             >
-              <div className="text-xs font-extrabold">⇄ Swap Tasks</div>
-              <div className="text-[10.5px] text-[var(--text-muted)]">Trade yours ↔ theirs</div>
+              <div className="text-xs font-extrabold">⇄ Swap</div>
+              <div className="text-[10.5px] text-[var(--text-muted)]">Trade both ways</div>
             </button>
             <button
               type="button"
@@ -1170,8 +1246,17 @@ export function SwapModal({
               className="p-2.5 rounded-xl border text-left cursor-pointer"
               style={mode === "takeover" ? { background: "var(--arman-soft)", borderColor: "var(--arman)" } : { background: "var(--surface-2)", borderColor: "var(--border)" }}
             >
-              <div className="text-xs font-extrabold">🤝 Take-Over</div>
-              <div className="text-[10.5px] text-[var(--text-muted)]">Cover partner&apos;s task(s)</div>
+              <div className="text-xs font-extrabold">🤝 Take</div>
+              <div className="text-[10.5px] text-[var(--text-muted)]">Cover partner&apos;s</div>
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode("give")}
+              className="p-2.5 rounded-xl border text-left cursor-pointer"
+              style={mode === "give" ? { background: "var(--binit-soft)", borderColor: "var(--binit)" } : { background: "var(--surface-2)", borderColor: "var(--border)" }}
+            >
+              <div className="text-xs font-extrabold">🎁 Give</div>
+              <div className="text-[10.5px] text-[var(--text-muted)]">Hand over yours</div>
             </button>
           </div>
 
@@ -1195,40 +1280,42 @@ export function SwapModal({
                   scope === "entire" ? "bg-[var(--surface-solid)] text-[var(--text)] shadow" : "text-[var(--text-faint)]"
                 }`}
               >
-                Entire List ({partnerTopics.length})
+                Entire List ({mode === "give" ? myTopics.length : partnerTopics.length})
               </button>
             </div>
           </div>
 
-          <div className="space-y-1.5">
-            <label className="text-xs font-bold" style={{ color: partner === "binit" ? "var(--binit)" : "var(--arman)" }}>
-              {scope === "entire"
-                ? `ALL ${partnerTopics.length} topic(s) from ${PARTNERS[partner].name}:`
-                : `Pick topic(s) to TAKE from ${PARTNERS[partner].name} (${chosenTake.length} selected):`}
-            </label>
-            <div className="surface-inset p-2.5 space-y-1.5 max-h-40 overflow-y-auto">
-              {partnerTopics.map((tp) => {
-                const checked = scope === "entire" || takeKeys.includes(tp.topicKey);
-                return (
-                  <label key={tp.swapSlotKey} className={`flex items-start gap-2 text-xs ${scope === "entire" ? "opacity-90" : "cursor-pointer"}`}>
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      disabled={scope === "entire"}
-                      onChange={() => toggleKey(takeKeys, tp.topicKey, setTakeKeys)}
-                      className="mt-0.5 accent-sky-400"
-                    />
-                    <span className="min-w-0">
-                      <span className="font-mono text-[9.5px] text-[var(--text-faint)] mr-1">[{tp.tag.toUpperCase()}]</span>
-                      {tp.text}
-                    </span>
-                  </label>
-                );
-              })}
+          {(mode === "swap" || mode === "takeover") && (
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold" style={{ color: partner === "binit" ? "var(--binit)" : "var(--arman)" }}>
+                {scope === "entire"
+                  ? `ALL ${partnerTopics.length} topic(s) from ${PARTNERS[partner].name}:`
+                  : `Pick topic(s) to TAKE from ${PARTNERS[partner].name} (${chosenTake.length} selected):`}
+              </label>
+              <div className="surface-inset p-2.5 space-y-1.5 max-h-40 overflow-y-auto">
+                {partnerTopics.map((tp) => {
+                  const checked = scope === "entire" || takeKeys.includes(tp.topicKey);
+                  return (
+                    <label key={tp.swapSlotKey} className={`flex items-start gap-2 text-xs ${scope === "entire" ? "opacity-90" : "cursor-pointer"}`}>
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        disabled={scope === "entire"}
+                        onChange={() => toggleKey(takeKeys, tp.topicKey, setTakeKeys)}
+                        className="mt-0.5 accent-sky-400"
+                      />
+                      <span className="min-w-0">
+                        <span className="font-mono text-[9.5px] text-[var(--text-faint)] mr-1">[{tp.tag.toUpperCase()}]</span>
+                        {tp.text}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
             </div>
-          </div>
+          )}
 
-          {mode === "swap" && (
+          {(mode === "swap" || mode === "give") && (
             <div className="space-y-1.5">
               <label className="text-xs font-bold" style={{ color: active === "binit" ? "var(--binit)" : "var(--arman)" }}>
                 {scope === "entire"
@@ -1275,9 +1362,11 @@ export function SwapModal({
             Cancel
           </button>
           <button type="submit" className="btn-brand px-4 py-2 rounded-xl text-xs font-bold cursor-pointer">
-            {mode === "takeover"
-              ? `Request Take-Over (${chosenTake.length})`
-              : `Send Swap (${chosenTake.length} ↔ ${chosenGive.length})`}
+            {mode === "give"
+              ? `Send Give Request (${chosenGive.length})`
+              : mode === "takeover"
+                ? `Request Take-Over (${chosenTake.length})`
+                : `Send Swap (${chosenTake.length} ↔ ${chosenGive.length})`}
           </button>
         </div>
       </motion.form>

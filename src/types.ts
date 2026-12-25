@@ -296,8 +296,9 @@ export interface SwapRequest {
   id: string;
   from: PartnerId;
   to: PartnerId;
-  mode: "swap" | "takeover";
+  mode: "swap" | "takeover" | "give" | "revert";
   scope?: "selective" | "entire";
+  revertSwapId?: string;
   giveItem?: SwapItemRef;
   takeItem: SwapItemRef;
   giveItems?: SwapItemRef[];

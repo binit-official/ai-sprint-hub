@@ -228,9 +228,13 @@ export function getFlowSummary(state: SprintState) {
   let binitTook = 0;
   let armanTook = 0;
   for (const s of swaps) {
+    if (s.mode === "revert") continue;
     if (s.mode === "swap") {
       binitTook++;
       armanTook++;
+    } else if (s.mode === "give") {
+      if (s.to === "binit") binitTook++;
+      else armanTook++;
     } else if (s.from === "binit") binitTook++;
     else armanTook++;
   }

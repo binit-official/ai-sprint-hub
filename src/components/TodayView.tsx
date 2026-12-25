@@ -37,8 +37,10 @@ import {
   getEffectiveDayTopics,
   getFlowSummary,
   getSwappedAwayTopics,
+  otherPartner,
   swapSlotKeyOf
 } from "../lib/sprintFlow";
+import { uid } from "../lib/store";
 import {
   ActiveBreakBanner,
   BreakControlModal,
@@ -82,7 +84,7 @@ export function TodayView({
     open: boolean;
     topicKey?: string;
     owner?: PartnerId;
-    mode?: "swap" | "takeover";
+    mode?: "swap" | "takeover" | "give";
     scope?: "selective" | "entire";
   }>({ open: false });
 
@@ -232,29 +234,49 @@ export function TodayView({
     }
   };
 
-  const revertSwap = (swapId: string) => {
+  const requestRevertSwap = (swapId: string) => {
+    const partner = otherPartner(active);
+    const alreadyPending = (state.swapRequests || []).some(
+      (r) => r.status === "pending" && r.mode === "revert" && r.revertSwapId === swapId
+    );
+    if (alreadyPending) {
+      onToast(`A revert request is already waiting for ${PARTNERS[partner].name}'s OK!`);
+      return;
+    }
+    const entries = Object.values(state.swappedTopics || {}).filter((sw) => sw.swapId === swapId);
+    if (entries.length === 0) return;
+
+    const refs = entries.map((e) => ({
+      sourceDayId: e.dayId,
+      topicKey: e.topicKey,
+      originalOwner: e.originalOwner,
+      title: e.title,
+      tag: e.tag
+    }));
+    const reqId = uid("rev");
     onUpdate((s) => {
-      const req = (s.swapRequests || []).find((r) => r.id === swapId);
-      if (req) {
-        req.status = "reverted";
-        req.resolvedAt = new Date().toISOString();
-      }
-      if (s.swappedTopics) {
-        for (const k of Object.keys(s.swappedTopics)) {
-          if (s.swappedTopics[k].swapId === swapId) {
-            const orig = s.swappedTopics[k];
-            for (const q of s.catchUpQueue || []) {
-              if (q.sourceDayId === orig.dayId && q.itemKey === orig.topicKey && q.checkOwner === orig.originalOwner) {
-                q.owner = orig.originalOwner;
-              }
-            }
-            delete s.swappedTopics[k];
-          }
-        }
-      }
+      if (!Array.isArray(s.swapRequests)) s.swapRequests = [];
+      s.swapRequests.unshift({
+        id: reqId,
+        from: active,
+        to: partner,
+        mode: "revert",
+        revertSwapId: swapId,
+        takeItem: refs[0],
+        takeItems: refs,
+        note: "",
+        status: "pending",
+        createdAt: new Date().toISOString()
+      });
     });
-    onEmitLive?.("swap", `↩ ${PARTNERS[active].name} reverted a swap`, `Topics restored to original owners on ${dayDef.code}.`, "today");
-    onToast("Swap reverted to original owners.");
+    onEmitLive?.(
+      "swap",
+      `↩ ${PARTNERS[active].name} asked to revert a swap`,
+      `Waiting for your OK to restore ${refs.length} topic(s) on ${dayDef.code}.`,
+      "today",
+      reqId
+    );
+    onToast(`Sent revert request to ${PARTNERS[partner].name}! Needs mutual OK.`);
   };
 
   const pinnedSlateMsgs = state.slate.messages.filter((m) => m.pinned);
@@ -306,7 +328,15 @@ export function TodayView({
             </div>
           </div>
           <div className="flex items-center gap-2">
-            {!isOwner && (
+            {isOwner ? (
+              <button
+                onClick={() => setSwapModalCtx({ open: true, mode: "give", scope: "selective", owner: pid })}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10.5px] font-bold cursor-pointer border border-[var(--binit-border)] bg-[var(--binit-soft)] text-[var(--binit)] hover:brightness-110 transition"
+                title={`Ask ${PARTNERS[otherPartner(pid)].name} to take 1, several, or all of your topics`}
+              >
+                🎁 Give
+              </button>
+            ) : (
               <button
                 onClick={() => setSwapModalCtx({ open: true, mode: "takeover", scope: "entire", owner: pid })}
                 className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10.5px] font-bold cursor-pointer border border-[var(--arman-border)] bg-[var(--arman-soft)] text-[var(--arman)] hover:brightness-110 transition"
@@ -431,11 +461,11 @@ export function TodayView({
                     </button>
                     {tp.isSwapped && tp.swapId && (
                       <button
-                        onClick={() => revertSwap(tp.swapId!)}
+                        onClick={() => requestRevertSwap(tp.swapId!)}
                         className="px-1.5 py-1 rounded-md text-[10px] font-bold cursor-pointer border border-[var(--border)] bg-[var(--bg-elev)] text-[var(--text-faint)] hover:text-amber-400"
-                        title="Revert swap back to original owners"
+                        title="Send mutual revert request back to original owners"
                       >
-                        ↩ Revert
+                        ↩ Request Revert
                       </button>
                     )}
                     <button
@@ -848,7 +878,7 @@ export function TodayView({
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-[var(--surface-2)] hover:bg-[var(--surface-hover)] border border-[var(--border-strong)] cursor-pointer transition"
               title="Swap or take over selective topics or the entire list (mutual approval)"
             >
-              <ArrowLeftRight className="w-3.5 h-3.5 text-violet-400" /> Swap / Take Over
+              <ArrowLeftRight className="w-3.5 h-3.5 text-violet-400" /> Swap / Give / Take
               {flowSummary.pendingSwaps > 0 && (
                 <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-violet-500/20 text-violet-300">
                   {flowSummary.pendingSwaps}
