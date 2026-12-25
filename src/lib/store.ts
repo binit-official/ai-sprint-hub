@@ -133,11 +133,15 @@ export function createDefaultState(): SprintState {
   };
 }
 
-export function mergeWithDefaults(loaded: Partial<SprintState> | null | undefined): SprintState {
+export function mergeWithDefaults(
+  loaded: Partial<SprintState> | null | undefined,
+  options?: { preserveCurrentDay?: boolean }
+): SprintState {
   const base = createDefaultState();
   if (!loaded || typeof loaded !== "object") return base;
   const startDate = loaded.settings?.sprintStartDate || base.settings.sprintStartDate;
   const autoSelect = loaded.settings?.autoSelectToday ?? true;
+  const hasExplicitDay = typeof loaded.settings?.currentDayIndex === "number";
 
   const merged: SprintState = {
     ...base,
@@ -155,9 +159,11 @@ export function mergeWithDefaults(loaded: Partial<SprintState> | null | undefine
         binit: loaded.settings?.passwordHashes?.binit || "",
         arman: loaded.settings?.passwordHashes?.arman || ""
       },
-      currentDayIndex: autoSelect
-        ? getAutoDayIndex(startDate)
-        : (typeof loaded.settings?.currentDayIndex === "number" ? loaded.settings.currentDayIndex : 0)
+      currentDayIndex: options?.preserveCurrentDay && hasExplicitDay
+        ? loaded.settings!.currentDayIndex!
+        : autoSelect
+          ? getAutoDayIndex(startDate)
+          : (hasExplicitDay ? loaded.settings!.currentDayIndex! : 0)
     },
     day0: {
       binit: { ...base.day0.binit, ...(loaded.day0?.binit || {}) },

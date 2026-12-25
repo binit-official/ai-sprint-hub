@@ -413,15 +413,18 @@ export function App() {
       (remote) => {
         suppressRemoteRef.current = true;
         setState((prev) => {
-          const merged = mergeWithDefaults({
-            ...remote,
-            activityLog: mergeActivityLogs(prev.activityLog, remote.activityLog),
-            settings: {
-              ...prev.settings,
-              sprintStartDate: remote.settings?.sprintStartDate ?? prev.settings.sprintStartDate,
-              teachBackTime: remote.settings?.teachBackTime ?? prev.settings.teachBackTime
-            }
-          });
+          const merged = mergeWithDefaults(
+            {
+              ...remote,
+              activityLog: mergeActivityLogs(prev.activityLog, remote.activityLog),
+              settings: {
+                ...prev.settings,
+                sprintStartDate: remote.settings?.sprintStartDate ?? prev.settings.sprintStartDate,
+                teachBackTime: remote.settings?.teachBackTime ?? prev.settings.teachBackTime
+              }
+            },
+            { preserveCurrentDay: true }
+          );
           saveLocalState(merged);
           return merged;
         });
@@ -433,6 +436,12 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const selectDay = useCallback((idx: number) => {
+    const clamped = Math.max(0, Math.min(DAYS.length - 1, idx));
+    // Local-only navigation: never triggers a Supabase echo or hijacks partner's view!
+    updateState((s) => { s.settings.currentDayIndex = clamped; }, false);
+  }, [updateState]);
+
   // Keyboard shortcuts: Ctrl/Cmd+K, [ / ]
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -442,14 +451,14 @@ export function App() {
         e.preventDefault();
         setCmdOpen((o) => !o);
       } else if (!typing && e.key === "[") {
-        updateState((s) => { s.settings.currentDayIndex = Math.max(0, s.settings.currentDayIndex - 1); });
+        selectDay(state.settings.currentDayIndex - 1);
       } else if (!typing && e.key === "]") {
-        updateState((s) => { s.settings.currentDayIndex = Math.min(DAYS.length - 1, s.settings.currentDayIndex + 1); });
+        selectDay(state.settings.currentDayIndex + 1);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [updateState]);
+  }, [selectDay, state.settings.currentDayIndex]);
 
   // Countdown to tonight's Teach-Back
   useEffect(() => {
@@ -765,7 +774,7 @@ export function App() {
             </button>
             <div className="flex items-center gap-1 p-1 rounded-xl bg-[var(--surface-2)] border border-[var(--border)]">
               <button
-                onClick={() => updateState((s) => { s.settings.currentDayIndex = Math.max(0, s.settings.currentDayIndex - 1); })}
+                onClick={() => selectDay(state.settings.currentDayIndex - 1)}
                 className="p-1.5 rounded-lg hover:bg-[var(--surface-hover)] cursor-pointer"
                 title="Previous day ([)"
               >
@@ -774,7 +783,7 @@ export function App() {
               <select
                 className="bg-transparent text-xs sm:text-[13px] font-bold outline-none px-1 max-w-[185px] sm:max-w-[260px] cursor-pointer"
                 value={state.settings.currentDayIndex}
-                onChange={(e) => updateState((s) => { s.settings.currentDayIndex = Number(e.target.value); })}
+                onChange={(e) => selectDay(Number(e.target.value))}
               >
                 {DAYS.map((d, idx) => (
                   <option key={d.id} value={idx} className="bg-[var(--surface-solid)] text-[var(--text)]">
@@ -783,13 +792,22 @@ export function App() {
                 ))}
               </select>
               <button
-                onClick={() => updateState((s) => { s.settings.currentDayIndex = Math.min(DAYS.length - 1, s.settings.currentDayIndex + 1); })}
+                onClick={() => selectDay(state.settings.currentDayIndex + 1)}
                 className="p-1.5 rounded-lg hover:bg-[var(--surface-hover)] cursor-pointer"
                 title="Next day (])"
               >
                 <ChevronRight className="w-4 h-4" />
               </button>
             </div>
+            {state.settings.currentDayIndex !== getAutoDayIndex(state.settings.sprintStartDate) && (
+              <button
+                onClick={() => selectDay(getAutoDayIndex(state.settings.sprintStartDate))}
+                className="hidden sm:inline-flex items-center px-2.5 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer border border-[var(--binit-border)] bg-[var(--binit-soft)] text-[var(--binit)] hover:brightness-110 transition"
+                title="Jump back to today's date"
+              >
+                Today
+              </button>
+            )}
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
@@ -871,7 +889,7 @@ export function App() {
                   onOpenProof={(dayId, partnerId) => setProofModal({ dayId, partnerId })}
                   onOpenDoubt={(dayId) => setDoubtModalDay(dayId)}
                   onNavigate={setView}
-                  onSelectDay={(idx) => updateState((s) => { s.settings.currentDayIndex = idx; })}
+                  onSelectDay={selectDay}
                   onToast={showToast}
                   onEmitLive={emitLive}
                 />
@@ -914,7 +932,7 @@ export function App() {
                 <RoadmapView
                   state={state}
                   onUpdate={updateState}
-                  onSelectDay={(idx) => updateState((s) => { s.settings.currentDayIndex = idx; })}
+                  onSelectDay={selectDay}
                   onNavigate={setView}
                 />
               )}
@@ -941,7 +959,7 @@ export function App() {
         startDate={state.settings.sprintStartDate}
         onClose={() => setCmdOpen(false)}
         onNavigate={setView}
-        onSelectDay={(idx) => updateState((s) => { s.settings.currentDayIndex = idx; })}
+        onSelectDay={selectDay}
         onOpenProof={() => setProofModal({ dayId: curDay.id, partnerId: active })}
         onOpenDoubt={() => setDoubtModalDay(curDay.id)}
       />
@@ -1036,11 +1054,14 @@ export function App() {
                 (remote) => {
                   suppressRemoteRef.current = true;
                   setState((prev) => {
-                    const merged = mergeWithDefaults({
-                      ...remote,
-                      activityLog: mergeActivityLogs(prev.activityLog, remote.activityLog),
-                      settings: { ...prev.settings }
-                    });
+                    const merged = mergeWithDefaults(
+                      {
+                        ...remote,
+                        activityLog: mergeActivityLogs(prev.activityLog, remote.activityLog),
+                        settings: { ...prev.settings }
+                      },
+                      { preserveCurrentDay: true }
+                    );
                     saveLocalState(merged);
                     return merged;
                   });
