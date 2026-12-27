@@ -45,6 +45,7 @@ import { AppModal, DoubtModal, MetricModal, ProofModal, SettingsModal } from "./
 import { ActivityBellButton, LivePopupStack, MyStatusSelector, PartnerPresencePill } from "./components/LiveBanner";
 import { CallHeaderButtons, CallOverlay } from "./components/CallOverlay";
 import { WebRTCCallController, type CallSnapshot } from "./lib/webrtc";
+import { loadGitHubToken, pollGitHubPRChanges } from "./lib/github";
 import {
   BATCH_WINDOW_MS,
   getNotificationPermission,
@@ -128,6 +129,11 @@ export function App() {
   const [state, setState] = useState<SprintState>(() => loadLocalState());
   const [sessionUser, setSessionUser] = useState<PartnerId | null>(() => getSavedSession());
   const [view, setView] = useState<ViewId>("today");
+  const [workSubTab, setWorkSubTab] = useState<{ tab: "proofs" | "prs"; nonce: number }>({ tab: "proofs", nonce: 0 });
+  const [openGHPRCount, setOpenGHPRCount] = useState(0);
+  const lastPRPollRef = useRef(0);
+  const activityLogRef = useRef(state.activityLog);
+  activityLogRef.current = state.activityLog;
   const [mobileMenu, setMobileMenu] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [proofModal, setProofModal] = useState<{ dayId: string; partnerId: PartnerId } | null>(null);
@@ -414,7 +420,12 @@ export function App() {
   }, [sessionUser, combinedActivity, lastSeenAt]);
 
   const handleSelectLiveEvent = useCallback((ev: LiveEvent) => {
-    if (ev.targetView) setView(ev.targetView);
+    if (ev.kind === "pr") {
+      setWorkSubTab((p) => ({ tab: "prs", nonce: p.nonce + 1 }));
+      setView("work");
+    } else if (ev.targetView) {
+      setView(ev.targetView);
+    }
     setLivePopups((prev) => prev.filter((x) => x.id !== ev.id));
     setBellOpen(false);
     if (sessionUser) {
@@ -631,6 +642,60 @@ export function App() {
     });
   }, [sessionUser, myStatus, view, curDay.code]);
 
+  // Automatic background GitHub PR watcher (works on ANY page, zero backend needed!)
+  useEffect(() => {
+    const repo = state.settings.githubRepo?.trim();
+    if (!sessionUser || !repo) return;
+    const token = loadGitHubToken();
+    const intervalMs = token ? 60_000 : 120_000; // 1 req/tick: safe on GitHub's free quota
+
+    const runPoll = async (force = false) => {
+      if (document.hidden && !force) return;
+      if (!force && Date.now() - lastPRPollRef.current < 30_000) return;
+      lastPRPollRef.current = Date.now();
+      const res = await pollGitHubPRChanges(repo, token);
+      if (!res.ok) return;
+      setOpenGHPRCount(res.openCount);
+
+      for (const al of res.alerts) {
+        // Avoid duplicating an alert already logged in Supabase by the other partner!
+        const alreadyLogged = (activityLogRef.current || []).some((e) => e.sourceId === al.sig);
+        if (alreadyLogged) continue;
+
+        const title =
+          al.event === "opened"
+            ? `🔀 New PR #${al.prNumber} opened by @${al.authorLogin}`
+            : al.event === "merged"
+              ? `🟣 PR #${al.prNumber} Merged on GitHub!`
+              : al.event === "approved"
+                ? `✅ PR #${al.prNumber} Approved on GitHub`
+                : `⚠️ Changes requested on PR #${al.prNumber}`;
+
+        emitLive("pr", title, al.title, "work", al.sig);
+        // Also pop up directly on THIS screen since GitHub is external!
+        showLivePopup({
+          id: `gh_${al.sig}`,
+          from: sessionUser === "binit" ? "arman" : "binit",
+          kind: "pr",
+          title,
+          detail: al.title,
+          targetView: "work",
+          sourceId: al.sig,
+          createdAt: new Date().toISOString()
+        });
+      }
+    };
+
+    runPoll(true);
+    const id = window.setInterval(() => runPoll(false), intervalMs);
+    const onVis = () => { if (!document.hidden) runPoll(false); };
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, [sessionUser, state.settings.githubRepo, emitLive, showLivePopup]);
+
   // Auto-switch status to Away when browser tab is hidden
   useEffect(() => {
     if (!sessionUser) return;
@@ -649,7 +714,7 @@ export function App() {
     { id: "setup", label: "VS Code & Jupyter", icon: <Laptop className="w-4 h-4" />, badge: "16" },
     { id: "slate", label: "Shared Slate", icon: <MessageSquareText className="w-4 h-4" />, badge: state.slate.messages.length, warn: state.slate.messages.some((m) => m.pinned && m.tag === "blocker") },
     { id: "projects", label: "Projects & Agents", icon: <Rocket className="w-4 h-4" />, badge: 6 },
-    { id: "work", label: "Share Work", icon: <Upload className="w-4 h-4" />, badge: stats.proofs },
+    { id: "work", label: "Share Work", icon: <Upload className="w-4 h-4" />, badge: openGHPRCount > 0 ? `${openGHPRCount} PR` : stats.proofs, warn: openGHPRCount > 0 },
     { id: "doubts", label: "Doubts", icon: <HelpCircle className="w-4 h-4" />, badge: stats.openDoubts, warn: stats.openDoubts > 0 },
     { id: "teachback", label: "Teach-Back", icon: <Mic className="w-4 h-4" /> },
     { id: "roadmap", label: "Roadmap", icon: <Map className="w-4 h-4" /> },
@@ -1003,6 +1068,8 @@ export function App() {
                 <WorkView
                   state={state}
                   curDay={curDay}
+                  initialSubTab={workSubTab.tab}
+                  subTabNonce={workSubTab.nonce}
                   onUpdate={updateState}
                   onOpenProof={(dayId, partnerId) => setProofModal({ dayId, partnerId })}
                   onToast={showToast}

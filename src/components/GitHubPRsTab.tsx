@@ -77,20 +77,23 @@ export function GitHubPRsTab({
     setPrs(res.prs);
     setLastSynced(new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
 
-    // Detect real PR transitions and alert partner cleanly!
+    // Detect real PR transitions (including brand-new opened PRs!) and alert cleanly
     const prevSnap = loadPRStateSnapshot();
-    const nextSnap: Record<string, string> = {};
+    const hadBaseline = Object.keys(prevSnap).length > 0;
+    const nextSnap: Record<string, string> = { ...prevSnap };
     for (const pr of res.prs) {
-      const sig = pr.merged ? "merged" : `${pr.state}:${pr.reviewState}`;
+      const sig = pr.merged ? `merged:${pr.updatedAt}` : `${pr.state}:${pr.reviewState}:${pr.updatedAt}`;
       nextSnap[String(pr.number)] = sig;
       const old = prevSnap[String(pr.number)];
-      if (notifyChanges && old && old !== sig) {
-        if (sig === "merged") {
-          onEmitLive?.("pr", `🟣 PR #${pr.number} Merged on GitHub!`, pr.title, "work", `pr_${pr.number}`);
-        } else if (pr.reviewState === "approved" && !old.includes("approved")) {
-          onEmitLive?.("pr", `✅ PR #${pr.number} Approved on GitHub`, pr.title, "work", `pr_${pr.number}`);
-        } else if (pr.reviewState === "changes_requested" && !old.includes("changes_requested")) {
-          onEmitLive?.("pr", `⚠️ Changes requested on PR #${pr.number}`, pr.title, "work", `pr_${pr.number}`);
+      if (notifyChanges && hadBaseline) {
+        if (!old && pr.state === "open" && !pr.merged) {
+          onEmitLive?.("pr", `🔀 New PR #${pr.number} opened by @${pr.authorLogin}`, pr.title, "work", `pr_${pr.number}_opened`);
+        } else if (old && !old.startsWith("merged:") && pr.merged) {
+          onEmitLive?.("pr", `🟣 PR #${pr.number} Merged on GitHub!`, pr.title, "work", `pr_${pr.number}_merged`);
+        } else if (old && pr.reviewState === "approved" && !old.includes(":approved:")) {
+          onEmitLive?.("pr", `✅ PR #${pr.number} Approved on GitHub`, pr.title, "work", `pr_${pr.number}_approved_${pr.updatedAt}`);
+        } else if (old && pr.reviewState === "changes_requested" && !old.includes(":changes_requested:")) {
+          onEmitLive?.("pr", `⚠️ Changes requested on PR #${pr.number}`, pr.title, "work", `pr_${pr.number}_changes_${pr.updatedAt}`);
         }
       }
     }

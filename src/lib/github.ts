@@ -96,6 +96,116 @@ export function savePRStateSnapshot(map: Record<string, string>) {
   } catch { /* noop */ }
 }
 
+export interface PRChangeAlert {
+  prNumber: number;
+  title: string;
+  event: "opened" | "approved" | "changes_requested" | "merged";
+  authorLogin: string;
+  sig: string;
+}
+
+/**
+ * Lightweight background poller (1 list call per tick + reviews only for changed open PRs).
+ * Safely stays under GitHub's free 60 req/hr limit when no token is configured.
+ */
+export async function pollGitHubPRChanges(
+  repoInput: string,
+  token?: string
+): Promise<{ ok: boolean; alerts: PRChangeAlert[]; openCount: number }> {
+  const repo = normalizeRepoSlug(repoInput);
+  if (!repo) return { ok: false, alerts: [], openCount: 0 };
+
+  const headers: Record<string, string> = {
+    Accept: "application/vnd.github+json",
+    "X-GitHub-Api-Version": "2022-11-28"
+  };
+  if (token?.trim()) headers.Authorization = `Bearer ${token.trim()}`;
+
+  try {
+    const res = await fetch(
+      `https://api.github.com/repos/${repo}/pulls?state=all&per_page=15&sort=updated&direction=desc`,
+      { headers }
+    );
+    if (!res.ok) return { ok: false, alerts: [], openCount: 0 };
+
+    const rawList = (await res.json()) as Array<{
+      number: number;
+      title: string;
+      state: "open" | "closed";
+      draft: boolean;
+      merged_at: string | null;
+      updated_at: string;
+      user?: { login?: string };
+    }>;
+
+    const prevSnap = loadPRStateSnapshot();
+    const hadBaseline = Object.keys(prevSnap).length > 0;
+    const nextSnap: Record<string, string> = { ...prevSnap };
+    const alerts: PRChangeAlert[] = [];
+    let openCount = 0;
+
+    for (const p of rawList) {
+      if (p.state === "open" && !p.merged_at) openCount++;
+      const key = String(p.number);
+      const old = prevSnap[key];
+
+      // Determine review state only when an open PR is new or changed timestamp
+      let reviewState: ReviewSummary = "waiting";
+      const prevReviewPart = old?.split(":")[1];
+      if (p.state === "open" && !p.merged_at) {
+        const shouldCheckReviews = !old || !old.endsWith(p.updated_at);
+        if (shouldCheckReviews && rawList.indexOf(p) < 6) {
+          try {
+            const revRes = await fetch(
+              `https://api.github.com/repos/${repo}/pulls/${p.number}/reviews?per_page=15`,
+              { headers }
+            );
+            if (revRes.ok) {
+              const revs = (await revRes.json()) as Array<{ user?: { login?: string }; state?: string }>;
+              const latest = new Map<string, string>();
+              for (const r of revs) {
+                const login = r.user?.login || "";
+                if (!login || login === p.user?.login) continue;
+                if (r.state === "APPROVED" || r.state === "CHANGES_REQUESTED") latest.set(login, r.state);
+              }
+              const vals = Array.from(latest.values());
+              if (vals.includes("CHANGES_REQUESTED")) reviewState = "changes_requested";
+              else if (vals.includes("APPROVED")) reviewState = "approved";
+            }
+          } catch { /* keep waiting */ }
+        } else if (
+          prevReviewPart === "approved" ||
+          prevReviewPart === "changes_requested" ||
+          prevReviewPart === "waiting"
+        ) {
+          reviewState = prevReviewPart;
+        }
+      }
+
+      const sig = p.merged_at ? `merged:${p.updated_at}` : `${p.state}:${reviewState}:${p.updated_at}`;
+      nextSnap[key] = sig;
+
+      if (!hadBaseline) continue; // First sync establishes baseline quietly (no 15-popup flood!)
+
+      const authorLogin = p.user?.login || "partner";
+      if (!old && p.state === "open" && !p.merged_at) {
+        alerts.push({ prNumber: p.number, title: p.title, event: "opened", authorLogin, sig: `pr_${p.number}_opened` });
+      } else if (old && !old.startsWith("merged:") && p.merged_at) {
+        alerts.push({ prNumber: p.number, title: p.title, event: "merged", authorLogin, sig: `pr_${p.number}_merged` });
+      } else if (old && reviewState === "approved" && !old.includes(":approved:")) {
+        alerts.push({ prNumber: p.number, title: p.title, event: "approved", authorLogin, sig: `pr_${p.number}_approved_${p.updated_at}` });
+      } else if (old && reviewState === "changes_requested" && !old.includes(":changes_requested:")) {
+        alerts.push({ prNumber: p.number, title: p.title, event: "changes_requested", authorLogin, sig: `pr_${p.number}_changes_${p.updated_at}` });
+      }
+    }
+
+    savePRStateSnapshot(nextSnap);
+    return { ok: true, alerts, openCount };
+  } catch {
+    return { ok: false, alerts: [], openCount: 0 };
+  }
+}
+
 export function buildPRBranchAndTitle(dayId: string, dayTitle: string, partner: PartnerId): { branch: string; title: string } {
   const slug = dayTitle
     .toLowerCase()

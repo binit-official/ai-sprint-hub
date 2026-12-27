@@ -49,6 +49,8 @@ function other(p: PartnerId): PartnerId {
 export function WorkView({
   state,
   curDay,
+  initialSubTab = "proofs",
+  subTabNonce = 0,
   onUpdate,
   onOpenProof,
   onToast,
@@ -56,14 +58,20 @@ export function WorkView({
 }: {
   state: SprintState;
   curDay: DayDefinition;
+  initialSubTab?: "proofs" | "prs";
+  subTabNonce?: number;
   onUpdate: (fn: (s: SprintState) => void) => void;
   onOpenProof: (dayId: string, partnerId: PartnerId) => void;
   onToast: (msg: string) => void;
   onEmitLive?: (kind: LiveEvent["kind"], title: string, detail: string, targetView?: ViewId, sourceId?: string) => void;
 }) {
-  const [subTab, setSubTab] = useState<"proofs" | "prs">("proofs");
+  const [subTab, setSubTab] = useState<"proofs" | "prs">(initialSubTab);
   const [filter, setFilter] = useState<"all" | "binit" | "arman" | "review">("all");
   const active = state.settings.activeUser;
+
+  useEffect(() => {
+    if (subTabNonce > 0) setSubTab(initialSubTab);
+  }, [initialSubTab, subTabNonce]);
 
   const entries = DAYS.flatMap((d) => {
     const ds = state.days[d.id];
