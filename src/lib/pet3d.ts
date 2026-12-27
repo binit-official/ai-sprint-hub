@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { PET_ROOMS_MAP, PET_SPECIES_MAP } from "./pets";
 import type { PetAccessoryId, PetRoomId, PetSpeciesId } from "../types";
 
-export type PetAnimAction = "idle" | "happy" | "eat" | "sleep" | "study";
+export type PetAnimAction = "idle" | "happy" | "eat" | "sleep" | "study" | "walk" | "sit" | "dangle";
 
 export interface PetRig {
   root: THREE.Group;
@@ -724,6 +724,7 @@ export function updatePetRig(rig: PetRig, dt: number, elapsed: number) {
   if (rig.action === "sleep") {
     rig.bodyGroup.position.y = rig.baseY - 0.16 + Math.sin(t * 1.4) * 0.025;
     rig.bodyGroup.scale.set(1.04, 0.88 + Math.sin(t * 1.4) * 0.025, 1.04);
+    rig.bodyGroup.rotation.z = 0;
     rig.headGroup.rotation.x = 0.25;
     rig.headGroup.rotation.y = Math.sin(t * 0.5) * 0.08;
     rig.eyelids.forEach((l) => { l.visible = true; l.scale.y = 1; });
@@ -733,9 +734,23 @@ export function updatePetRig(rig: PetRig, dt: number, elapsed: number) {
 
   let yOff = Math.sin(t * 2.4) * 0.04;
   let rotY = 0;
+  let rotZ = 0;
   let breath = 1 + Math.sin(t * 2.6) * 0.025;
 
-  if (rig.action === "happy") {
+  if (rig.action === "walk") {
+    yOff = Math.abs(Math.sin(t * 11)) * 0.18;
+    rotZ = Math.sin(t * 11) * 0.12;
+    breath = 1 + Math.abs(Math.sin(t * 11)) * 0.04;
+    rig.headGroup.rotation.x = 0.1;
+  } else if (rig.action === "sit") {
+    yOff = -0.06 + Math.sin(t * 1.8) * 0.02;
+    breath = 1 + Math.sin(t * 2.0) * 0.025;
+    rig.bodyGroup.scale.set(1.03, 0.94, 1.03);
+  } else if (rig.action === "dangle") {
+    yOff = Math.sin(t * 14) * 0.05;
+    rotZ = Math.sin(t * 16) * 0.24;
+    rotY = Math.sin(t * 10) * 0.18;
+  } else if (rig.action === "happy") {
     const hop = Math.abs(Math.sin(t * 10));
     yOff = hop * 0.55;
     rotY = Math.sin(t * 8) * 0.35;
@@ -749,15 +764,16 @@ export function updatePetRig(rig: PetRig, dt: number, elapsed: number) {
   }
 
   if (rig.species === "bot" || rig.species === "dragon") {
-    yOff += Math.sin(t * 2.8) * 0.08;
+    yOff += Math.sin(t * 2.8) * (rig.action === "walk" ? 0.14 : 0.08);
   }
 
   rig.bodyGroup.position.y = rig.baseY + yOff;
   rig.bodyGroup.rotation.y = THREE.MathUtils.lerp(rig.bodyGroup.rotation.y, rotY, Math.min(1, dt * 8));
-  rig.bodyGroup.scale.set(1, breath, 1);
+  rig.bodyGroup.rotation.z = THREE.MathUtils.lerp(rig.bodyGroup.rotation.z, rotZ, Math.min(1, dt * 10));
+  if (rig.action !== "sit") rig.bodyGroup.scale.set(1, breath, 1);
 
   // Smooth cursor head tracking
-  if (rig.action !== "eat" && rig.action !== "study") {
+  if (rig.action !== "eat" && rig.action !== "study" && rig.action !== "walk") {
     const tx = THREE.MathUtils.clamp(rig.targetLookX, -0.55, 0.55);
     const ty = THREE.MathUtils.clamp(rig.targetLookY, -0.3, 0.35);
     rig.headGroup.rotation.y = THREE.MathUtils.lerp(rig.headGroup.rotation.y, tx, Math.min(1, dt * 6));
@@ -765,22 +781,22 @@ export function updatePetRig(rig: PetRig, dt: number, elapsed: number) {
   }
 
   // Wag tail
-  const tailSpeed = rig.action === "happy" ? 14 : 3.2;
-  rig.tailGroup.rotation.y = Math.sin(t * tailSpeed) * (rig.action === "happy" ? 0.5 : 0.22);
+  const tailSpeed = rig.action === "happy" || rig.action === "walk" ? 14 : rig.action === "dangle" ? 20 : 3.2;
+  rig.tailGroup.rotation.y = Math.sin(t * tailSpeed) * (rig.action === "happy" || rig.action === "dangle" ? 0.52 : 0.25);
 
   // Flap wings for Owl & Dragon
   if (rig.leftWing && rig.rightWing) {
-    const flapSpeed = rig.action === "happy" ? 14 : rig.species === "dragon" ? 4.2 : 2.6;
-    const amp = rig.action === "happy" ? 0.55 : 0.22;
+    const flapSpeed = rig.action === "happy" || rig.action === "walk" || rig.action === "dangle" ? 13 : rig.species === "dragon" ? 4.2 : 2.6;
+    const amp = rig.action === "happy" || rig.action === "walk" || rig.action === "dangle" ? 0.55 : 0.22;
     rig.leftWing.rotation.z = Math.sin(t * flapSpeed) * amp + 0.12;
     rig.rightWing.rotation.z = -Math.sin(t * flapSpeed) * amp - 0.12;
   }
 
   // Bot arms gentle wave
   if (rig.leftArm && rig.rightArm) {
-    const armSpeed = rig.action === "happy" ? 10 : 2.2;
-    rig.leftArm.rotation.x = Math.sin(t * armSpeed) * 0.28;
-    rig.rightArm.rotation.x = -Math.sin(t * armSpeed) * 0.28;
+    const armSpeed = rig.action === "happy" || rig.action === "walk" || rig.action === "dangle" ? 12 : 2.2;
+    rig.leftArm.rotation.x = Math.sin(t * armSpeed) * 0.32;
+    rig.rightArm.rotation.x = -Math.sin(t * armSpeed) * 0.32;
   }
 
   // Laptop hover

@@ -487,6 +487,7 @@ export interface PartnerPetState {
   ownedAccessories: PetAccessoryId[];
   treatInventory: Partial<Record<PetTreatId, number>>;
   dockMinimized?: boolean;
+  roamMode?: "playful" | "calm";
   totalPetsCount?: number;
   totalFeedsCount?: number;
 }

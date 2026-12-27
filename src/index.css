@@ -148,3 +148,23 @@ html, body {
   border: 1px solid var(--border-strong);
   box-shadow: var(--shadow);
 }
+
+/* Playful harmless wobble when a roaming 3D pet boops a button */
+@keyframes petBoopWobble {
+  0% { transform: scale(1) rotate(0deg); }
+  22% { transform: scale(1.06) rotate(-3deg); box-shadow: 0 0 0 4px rgba(251, 191, 36, 0.35); }
+  48% { transform: scale(1.04) rotate(2.5deg); box-shadow: 0 0 0 6px rgba(56, 189, 248, 0.25); }
+  75% { transform: scale(1.02) rotate(-1deg); }
+  100% { transform: scale(1) rotate(0deg); }
+}
+.pet-boop-wobble {
+  animation: petBoopWobble 0.52s cubic-bezier(0.34, 1.56, 0.64, 1) !important;
+}
+
+@keyframes petFloatUp {
+  0% { opacity: 1; transform: translate(-50%, 0) scale(0.8); }
+  100% { opacity: 0; transform: translate(-50%, -36px) scale(1.2); }
+}
+.pet-float-fx {
+  animation: petFloatUp 1.05s ease-out forwards;
+}

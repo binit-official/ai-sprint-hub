@@ -69,8 +69,8 @@ import {
   pushBankTx
 } from "./lib/bank";
 import { BADGES, computePartnerStats, getActiveTitle } from "./lib/achievements";
-import { computeLivePetStats, ensurePartnerPets } from "./lib/pets";
-import { FloatingPetDock } from "./components/FloatingPetDock";
+import { PET_TREATS, computeLivePetStats, ensurePartnerPets, getActiveScreenPets } from "./lib/pets";
+import { ScreenPetsOverlay } from "./components/ScreenPetsOverlay";
 import { WebRTCCallController, type CallSnapshot } from "./lib/webrtc";
 import { loadGitHubToken, pollGitHubPRChanges } from "./lib/github";
 import {
@@ -208,6 +208,7 @@ export function App() {
   const [activeTimer, setActiveTimer] = useState<ActiveTimerState | null>(() => (sessionUser ? loadActiveTimer(sessionUser) : null));
   const [focusSubTab, setFocusSubTab] = useState<{ tab: "timer" | "bank" | "badges" | "pets"; nonce: number }>({ tab: "timer", nonce: 0 });
   const [activeFocusSubTab, setActiveFocusSubTab] = useState<"timer" | "bank" | "badges" | "pets">("timer");
+  const [petMenuOpen, setPetMenuOpen] = useState(false);
   const [bankSmsAlerts, setBankSmsAlerts] = useState<BankSmsAlert[]>([]);
   const [timerNow, setTimerNow] = useState(() => Date.now());
   const elapsedSec = computeElapsedSec(activeTimer, timerNow);
@@ -640,11 +641,22 @@ export function App() {
         selectDay(state.settings.currentDayIndex - 1);
       } else if (!typing && e.key === "]") {
         selectDay(state.settings.currentDayIndex + 1);
+      } else if (e.altKey && (e.key === "p" || e.key === "P")) {
+        e.preventDefault();
+        const curUser = sessionUser || state.settings.activeUser;
+        const owned = state.pets?.[curUser]?.ownedPets || [];
+        if (owned.length === 0) return;
+        const anyOut = owned.some((p) => p.location === "screen");
+        updateState((s) => {
+          const ps = ensurePartnerPets(s, curUser);
+          ps.ownedPets.forEach((p) => { p.location = anyOut ? "house" : "screen"; });
+        });
+        showToast(anyOut ? "All pets sent to Pet House 🏠" : "All pets brought out to your screen 🐾");
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [selectDay, state.settings.currentDayIndex]);
+  }, [selectDay, state.settings.currentDayIndex, sessionUser, state.settings.activeUser, state.pets, updateState, showToast]);
 
   // Countdown to tonight's Teach-Back
   useEffect(() => {
@@ -1275,6 +1287,94 @@ export function App() {
               onTogglePause={handleTogglePauseTimer}
               onStopAndSave={handleStopAndSaveTimer}
             />
+            {/* Quick Borderless 3D Pets Toggle Pill */}
+            {(state.pets?.[active]?.ownedPets?.length || 0) > 0 && (
+              <div className="relative">
+                <button
+                  onClick={() => setPetMenuOpen((v) => !v)}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-xs font-bold border cursor-pointer transition ${
+                    getActiveScreenPets(state.pets?.[active]).length > 0
+                      ? "bg-amber-500/15 border-amber-400/40 text-amber-200 hover:bg-amber-500/25"
+                      : "bg-[var(--surface-2)] border-[var(--border)] text-[var(--text-muted)] hover:bg-[var(--surface-hover)]"
+                  }`}
+                  title="3D Roaming Pets (Alt+P toggles Screen/House)"
+                >
+                  <span>🐾</span>
+                  <span className="hidden sm:inline">{getActiveScreenPets(state.pets?.[active]).length}</span>
+                </button>
+                {petMenuOpen && (
+                  <>
+                    <div className="fixed inset-0 z-40" onClick={() => setPetMenuOpen(false)} />
+                    <div className="absolute right-0 mt-2 w-52 rounded-2xl bg-[var(--surface-solid)] border border-[var(--border-strong)] shadow-2xl p-2 z-50 space-y-1 text-xs">
+                      <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-[var(--text-faint)]">
+                        Screen Pets (Alt+P)
+                      </div>
+                      <button
+                        onClick={() => {
+                          updateState((s) => { ensurePartnerPets(s, active).roamMode = "playful"; });
+                          setPetMenuOpen(false);
+                          showToast("Pets set to Playful mode 🎾");
+                        }}
+                        className={`w-full text-left px-2.5 py-1.5 rounded-lg font-semibold cursor-pointer flex items-center justify-between ${
+                          (state.pets?.[active]?.roamMode || "playful") === "playful" ? "bg-amber-500/20 text-amber-200" : "hover:bg-[var(--surface-hover)]"
+                        }`}
+                      >
+                        <span>🎾 Playful Roam</span>
+                        {(state.pets?.[active]?.roamMode || "playful") === "playful" && <span>✓</span>}
+                      </button>
+                      <button
+                        onClick={() => {
+                          updateState((s) => { ensurePartnerPets(s, active).roamMode = "calm"; });
+                          setPetMenuOpen(false);
+                          showToast("Pets set to Calm mode 💤");
+                        }}
+                        className={`w-full text-left px-2.5 py-1.5 rounded-lg font-semibold cursor-pointer flex items-center justify-between ${
+                          state.pets?.[active]?.roamMode === "calm" ? "bg-sky-500/20 text-sky-200" : "hover:bg-[var(--surface-hover)]"
+                        }`}
+                      >
+                        <span>🧘 Calm Sit</span>
+                        {state.pets?.[active]?.roamMode === "calm" && <span>✓</span>}
+                      </button>
+                      <div className="border-t border-[var(--border)] my-1" />
+                      <button
+                        onClick={() => {
+                          updateState((s) => {
+                            ensurePartnerPets(s, active).ownedPets.forEach((p) => { p.location = "screen"; });
+                          });
+                          setPetMenuOpen(false);
+                          showToast("Brought all pets onto screen 🐾");
+                        }}
+                        className="w-full text-left px-2.5 py-1.5 rounded-lg font-semibold hover:bg-[var(--surface-hover)] cursor-pointer"
+                      >
+                        🟢 Keep All on Screen
+                      </button>
+                      <button
+                        onClick={() => {
+                          updateState((s) => {
+                            ensurePartnerPets(s, active).ownedPets.forEach((p) => { p.location = "house"; });
+                          });
+                          setPetMenuOpen(false);
+                          showToast("Sent all pets to Pet House 🏠");
+                        }}
+                        className="w-full text-left px-2.5 py-1.5 rounded-lg font-semibold hover:bg-[var(--surface-hover)] cursor-pointer"
+                      >
+                        🏠 Send All to House
+                      </button>
+                      <button
+                        onClick={() => {
+                          setPetMenuOpen(false);
+                          setFocusSubTab((p) => ({ tab: "pets", nonce: p.nonce + 1 }));
+                          setView("focus");
+                        }}
+                        className="w-full text-left px-2.5 py-1.5 rounded-lg font-bold text-emerald-300 hover:bg-[var(--surface-hover)] cursor-pointer"
+                      >
+                        ↗ Open 3D Habitat &amp; Shop
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
             <PartnerPresencePill
               partnerId={active === "binit" ? "arman" : "binit"}
               presence={othersPresence[active === "binit" ? "arman" : "binit"]}
@@ -1679,29 +1779,54 @@ export function App() {
         }}
       />
 
-      {/* Floating 3D Living Pet Companion Dock */}
-      <FloatingPetDock
+      {/* Borderless Free-Roaming 3D Living Pets Overlay (follows you across pages!) */}
+      <ScreenPetsOverlay
         state={state}
+        currentView={view}
         studying={Boolean(activeTimer?.running)}
-        hiddenOnPetsView={view === "focus" && activeFocusSubTab === "pets"}
-        onToggleMinimize={() => {
-          updateState((s) => {
-            const ps = ensurePartnerPets(s, active);
-            ps.dockMinimized = !ps.dockMinimized;
-          });
-        }}
-        onOpenPets={() => {
-          setFocusSubTab((p) => ({ tab: "pets", nonce: p.nonce + 1 }));
-          setView("focus");
-        }}
-        onPetClicked={(petId) => {
+        hiddenOnHabitat={view === "focus" && activeFocusSubTab === "pets"}
+        onPetClick={(petId) => {
           updateState((s) => {
             const ps = ensurePartnerPets(s, active);
             const p = ps.ownedPets.find((x) => x.id === petId);
             if (!p) return;
-            p.mood = Math.min(100, Math.round(computeLivePetStats(p).mood + 8));
+            p.mood = Math.min(100, Math.round(computeLivePetStats(p).mood + 10));
             p.lastUpdatedAt = new Date().toISOString();
           });
+        }}
+        onFeedQuick={(petId) => {
+          const inv = state.pets?.[active]?.treatInventory || {};
+          const avail = PET_TREATS.find((t) => (inv[t.id] || 0) > 0);
+          if (!avail) {
+            showToast("No treats left! Buy treats with ATM Cash in Shop.");
+            setFocusSubTab((p) => ({ tab: "pets", nonce: p.nonce + 1 }));
+            setView("focus");
+            return;
+          }
+          updateState((s) => {
+            const ps = ensurePartnerPets(s, active);
+            const p = ps.ownedPets.find((x) => x.id === petId);
+            if (!p || (ps.treatInventory[avail.id] || 0) <= 0) return;
+            ps.treatInventory[avail.id] = (ps.treatInventory[avail.id] || 0) - 1;
+            const cur = computeLivePetStats(p);
+            p.hunger = Math.min(100, cur.hunger + avail.hungerGain);
+            p.mood = Math.min(100, cur.mood + avail.moodGain);
+            p.energy = Math.min(100, cur.energy + avail.energyGain);
+            p.lastUpdatedAt = new Date().toISOString();
+          });
+          showToast(`Fed ${avail.icon} ${avail.name}!`);
+        }}
+        onSendHome={(petId) => {
+          updateState((s) => {
+            const ps = ensurePartnerPets(s, active);
+            const p = ps.ownedPets.find((x) => x.id === petId);
+            if (p) p.location = "house";
+          });
+          showToast("Sent pet to rest in the Pet House 🏠");
+        }}
+        onOpenHabitat={() => {
+          setFocusSubTab((p) => ({ tab: "pets", nonce: p.nonce + 1 }));
+          setView("focus");
         }}
       />
 
