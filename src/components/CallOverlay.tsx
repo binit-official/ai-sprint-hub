@@ -85,7 +85,9 @@ export function CallOverlay({
   onToggleMic,
   onToggleCam,
   onToggleScreen,
-  onDismiss
+  onDismiss,
+  onCallBack,
+  onShareBackupRoom
 }: {
   snap: CallSnapshot;
   roomId: string;
@@ -96,6 +98,8 @@ export function CallOverlay({
   onToggleCam: () => void;
   onToggleScreen: () => void;
   onDismiss: () => void;
+  onCallBack?: (peer: PartnerId, mode: CallMode) => void;
+  onShareBackupRoom?: (url: string) => void;
 }) {
   const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
@@ -194,27 +198,57 @@ export function CallOverlay({
     );
   }
 
-  /* ---- 2) ENDED / ERROR COMPACT TOAST CARD ---- */
+  /* ---- 2) ENDED / MISSED / ERROR COMPACT CARD ---- */
   if (snap.phase === "ended" || snap.phase === "error") {
     return (
-      <div className="fixed bottom-5 right-5 z-[60] w-[min(340px,calc(100vw-2rem))] rounded-2xl border border-[var(--border-strong)] bg-[var(--surface-solid)] shadow-2xl p-3.5 space-y-2">
+      <div
+        className="fixed bottom-5 right-5 z-[60] w-[min(360px,calc(100vw-2rem))] rounded-2xl border bg-[var(--surface-solid)] shadow-2xl p-4 space-y-2.5"
+        style={{
+          borderColor:
+            snap.phase === "error"
+              ? "rgba(251,113,133,0.5)"
+              : snap.missed
+                ? "rgba(251,191,36,0.55)"
+                : "var(--border-strong)"
+        }}
+      >
         <div className="flex items-start justify-between gap-2">
-          <div className="text-xs font-bold" style={{ color: snap.phase === "error" ? "var(--rose)" : "var(--text)" }}>
-            {snap.phase === "error" ? snap.error : snap.notice || "Call ended"}
+          <div className="text-xs font-bold leading-snug" style={{ color: snap.phase === "error" ? "var(--rose)" : snap.missed ? "var(--amber)" : "var(--text)" }}>
+            {snap.phase === "error" ? snap.error : snap.missed ? `📵 ${snap.notice || `Missed call from ${peerName}`}` : snap.notice || "Call ended"}
           </div>
-          <button onClick={onDismiss} className="p-0.5 text-[var(--text-faint)] hover:text-[var(--text)] cursor-pointer">
+          <button onClick={onDismiss} className="p-0.5 text-[var(--text-faint)] hover:text-[var(--text)] cursor-pointer shrink-0">
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
-        {snap.phase === "error" && (
-          <a
-            href={backupUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 text-[11px] font-bold text-sky-400 hover:underline"
+
+        {snap.missed && snap.peer && onCallBack && (
+          <button
+            onClick={() => { onDismiss(); onCallBack(snap.peer!, snap.mode); }}
+            className="btn-brand inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer"
           >
-            Open free Backup Room (Jitsi) <ExternalLink className="w-3 h-3" />
-          </a>
+            <Phone className="w-3.5 h-3.5" /> Call {peerName} Back
+          </button>
+        )}
+
+        {snap.phase === "error" && (
+          <div className="flex items-center gap-2 flex-wrap pt-0.5">
+            <a
+              href={backupUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn-brand inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-[11px] font-bold"
+            >
+              Open Backup Room <ExternalLink className="w-3 h-3" />
+            </a>
+            {onShareBackupRoom && (
+              <button
+                onClick={() => { onShareBackupRoom(backupUrl); onDismiss(); }}
+                className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold bg-[var(--surface-2)] border border-[var(--border)] hover:bg-[var(--surface-hover)] cursor-pointer"
+              >
+                Send Link to {peerName}
+              </button>
+            )}
+          </div>
         )}
       </div>
     );

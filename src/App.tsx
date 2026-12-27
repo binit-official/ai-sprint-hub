@@ -176,6 +176,7 @@ export function App() {
     startedAt: null,
     notice: null,
     error: null,
+    missed: false,
     localStream: null,
     remoteStream: null
   });
@@ -597,13 +598,15 @@ export function App() {
           },
           onMissedCall: (peer, mode, dir) => {
             const label = mode === "video" ? "Video Call" : "Audio Call";
+            const timeStr = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
             if (dir === "in") {
-              showToast(`Missed ${label} from ${PARTNERS[peer].name}`);
+              showToast(`📵 Missed ${label} from ${PARTNERS[peer].name} (${timeStr})`);
             } else {
+              // Persist ONLY the final Missed Call outcome (never stale "Ringing…"!)
               emitLive(
                 "status",
-                `📞 Missed ${label} from ${PARTNERS[sessionUser].name}`,
-                `Tried calling you while on ${curDay.code} — ping back when ready!`,
+                `📵 Missed ${label} from ${PARTNERS[sessionUser].name}`,
+                `Called at ${timeStr} while on ${curDay.code} — ping back when free!`,
                 "today"
               );
             }
@@ -964,13 +967,8 @@ export function App() {
               partnerOnline={Boolean(othersPresence[active === "binit" ? "arman" : "binit"])}
               inCall={callSnap.phase !== "idle" && callSnap.phase !== "ended" && callSnap.phase !== "error"}
               onStartCall={(peer, mode) => {
+                // Only live-ring via WebRTC signaling (do NOT persist "Ringing…" into activityLog!)
                 callCtrlRef.current?.startCall(peer, mode);
-                emitLive(
-                  "status",
-                  `📞 ${PARTNERS[active].name} started a ${mode === "video" ? "Video" : "Audio"} Call`,
-                  `Ringing ${PARTNERS[peer].name}…`,
-                  "today"
-                );
               }}
             />
             <ActivityBellButton
@@ -1305,6 +1303,21 @@ export function App() {
         onToggleCam={() => callCtrlRef.current?.toggleCamera()}
         onToggleScreen={() => callCtrlRef.current?.toggleScreenShare()}
         onDismiss={() => callCtrlRef.current?.dismissEnded()}
+        onCallBack={(peer, mode) => callCtrlRef.current?.startCall(peer, mode)}
+        onShareBackupRoom={(url) => {
+          updateState((s) => {
+            s.slate.messages.unshift({
+              id: uid("sl"),
+              author: active,
+              tag: "ping",
+              text: `Direct P2P call was blocked by Wi-Fi — join our free Backup Call Room here:\n${url}`,
+              pinned: false,
+              createdAt: new Date().toISOString()
+            });
+          });
+          emitLive("slate", `📞 ${PARTNERS[active].name} shared a Backup Call Room`, url, "slate");
+          showToast("Sent Backup Room link to Shared Slate & notified partner!");
+        }}
       />
 
       {/* Toast */}

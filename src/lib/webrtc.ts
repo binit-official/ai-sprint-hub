@@ -14,29 +14,46 @@ export interface CallSnapshot {
   screenOn: boolean;
   remoteCamOn: boolean;
   remoteScreenOn: boolean;
-  startedAt: number | null; // epoch ms when connected
+  startedAt: number | null;
   notice: string | null;
   error: string | null;
+  missed: boolean;
   localStream: MediaStream | null;
   remoteStream: MediaStream | null;
 }
 
 type SignalPayload =
-  | { type: "ring"; callId: string; from: PartnerId; to: PartnerId; mode: CallMode }
+  | { type: "ring"; callId: string; from: PartnerId; to: PartnerId; mode: CallMode; sentAt: number }
   | { type: "accept"; callId: string; from: PartnerId; to: PartnerId; mode: CallMode }
   | { type: "decline"; callId: string; from: PartnerId; to: PartnerId; reason?: string }
-  | { type: "hangup"; callId: string; from: PartnerId; to: PartnerId }
+  | { type: "hangup"; callId: string; from: PartnerId; to: PartnerId; missed?: boolean }
   | { type: "offer"; callId: string; from: PartnerId; to: PartnerId; sdp: RTCSessionDescriptionInit; renegotiate?: boolean }
   | { type: "answer"; callId: string; from: PartnerId; to: PartnerId; sdp: RTCSessionDescriptionInit }
   | { type: "ice"; callId: string; from: PartnerId; to: PartnerId; candidate: RTCIceCandidateInit }
   | { type: "media-state"; callId: string; from: PartnerId; to: PartnerId; camOn: boolean; screenOn: boolean };
 
-const ICE_SERVERS: RTCIceServer[] = [
-  { urls: "stun:stun.l.google.com:19302" },
-  { urls: "stun:stun1.l.google.com:19302" },
-  { urls: "stun:stun2.l.google.com:19302" },
-  { urls: "stun:stun.cloudflare.com:3478" }
-];
+const TURN_STORAGE_KEY = "ai_sprint_custom_turn_v1";
+const RING_EXPIRE_MS = 40_000;
+const ICE_RESTART_MS = 10_000;
+const CONNECT_TIMEOUT_MS = 18_000;
+
+function getIceServers(): RTCIceServer[] {
+  const servers: RTCIceServer[] = [
+    { urls: "stun:stun.l.google.com:19302" },
+    { urls: "stun:stun1.l.google.com:19302" },
+    { urls: "stun:stun.cloudflare.com:3478" }
+  ];
+  // Optional user-supplied TURN relay (e.g. free Metered.ca / Cloudflare TURN stored in localStorage)
+  try {
+    const raw = localStorage.getItem(TURN_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as RTCIceServer | RTCIceServer[];
+      if (Array.isArray(parsed)) servers.push(...parsed);
+      else if (parsed?.urls) servers.push(parsed);
+    }
+  } catch { /* noop */ }
+  return servers;
+}
 
 const INITIAL_SNAPSHOT: CallSnapshot = {
   phase: "idle",
@@ -51,6 +68,7 @@ const INITIAL_SNAPSHOT: CallSnapshot = {
   startedAt: null,
   notice: null,
   error: null,
+  missed: false,
   localStream: null,
   remoteStream: null
 };
@@ -95,8 +113,13 @@ export class WebRTCCallController {
   private screenTrack: MediaStreamTrack | null = null;
   private cameraTrack: MediaStreamTrack | null = null;
   private pendingIce: RTCIceCandidateInit[] = [];
+  private pendingSignals: SignalPayload[] = [];
+  private iceRestartTried = false;
+
   private ringTimer: number | null = null;
   private timeoutTimer: number | null = null;
+  private iceRestartTimer: number | null = null;
+  private connectTimer: number | null = null;
   private endedClearTimer: number | null = null;
 
   private state: CallSnapshot = { ...INITIAL_SNAPSHOT };
@@ -151,6 +174,15 @@ export class WebRTCCallController {
         })
         .subscribe((status) => {
           this.subscribed = status === "SUBSCRIBED";
+          if (this.subscribed && this.pendingSignals.length > 0) {
+            const q = [...this.pendingSignals];
+            this.pendingSignals = [];
+            for (const sig of q) {
+              // Never flush stale ring signals!
+              if (sig.type === "ring" && Date.now() - sig.sentAt > RING_EXPIRE_MS) continue;
+              this.channel?.send({ type: "broadcast", event: "signal", payload: sig }).catch(() => {});
+            }
+          }
         });
     }
   }
@@ -159,13 +191,44 @@ export class WebRTCCallController {
     try { this.bc?.postMessage(payload); } catch { /* noop */ }
     if (this.channel && this.subscribed) {
       this.channel.send({ type: "broadcast", event: "signal", payload }).catch(() => {});
+    } else if (this.channel) {
+      this.pendingSignals = [...this.pendingSignals.slice(-19), payload];
     }
   }
 
   private clearTimers() {
     if (this.ringTimer) { window.clearInterval(this.ringTimer); this.ringTimer = null; }
     if (this.timeoutTimer) { window.clearTimeout(this.timeoutTimer); this.timeoutTimer = null; }
+    if (this.iceRestartTimer) { window.clearTimeout(this.iceRestartTimer); this.iceRestartTimer = null; }
+    if (this.connectTimer) { window.clearTimeout(this.connectTimer); this.connectTimer = null; }
     if (this.endedClearTimer) { window.clearTimeout(this.endedClearTimer); this.endedClearTimer = null; }
+  }
+
+  private clearConnectWatchdogs() {
+    if (this.iceRestartTimer) { window.clearTimeout(this.iceRestartTimer); this.iceRestartTimer = null; }
+    if (this.connectTimer) { window.clearTimeout(this.connectTimer); this.connectTimer = null; }
+  }
+
+  private startConnectWatchdogs(isCaller: boolean) {
+    this.clearConnectWatchdogs();
+    this.iceRestartTried = false;
+
+    this.iceRestartTimer = window.setTimeout(() => {
+      if (this.state.phase !== "connecting" || !this.pc || this.iceRestartTried) return;
+      this.iceRestartTried = true;
+      this.emitState({ notice: "Slow network — retrying connection (ICE restart)…" });
+      if (isCaller) {
+        this.renegotiateOffer(true);
+      }
+    }, ICE_RESTART_MS);
+
+    this.connectTimer = window.setTimeout(() => {
+      if (this.state.phase !== "connecting") return;
+      this.teardown(
+        "Direct P2P call was blocked by Wi-Fi / mobile hotspot NAT. Use the Backup Room below — it works 100% of the time!",
+        "error"
+      );
+    }, CONNECT_TIMEOUT_MS);
   }
 
   private startRingSound(kind: "incoming" | "outgoing") {
@@ -179,6 +242,16 @@ export class WebRTCCallController {
     this.ringTimer = window.setInterval(play, kind === "incoming" ? 2400 : 3200);
   }
 
+  private async waitForSignaling(maxMs = 3000): Promise<boolean> {
+    if (this.subscribed || !this.channel) return true;
+    const start = Date.now();
+    while (Date.now() - start < maxMs) {
+      if (this.subscribed) return true;
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    return this.subscribed;
+  }
+
   private async acquireMedia(mode: CallMode): Promise<{ stream: MediaStream; camActive: boolean; notice: string | null }> {
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       throw new Error("Your browser blocked camera/mic (requires HTTPS or localhost).");
@@ -189,7 +262,6 @@ export class WebRTCCallController {
         this.cameraTrack = stream.getVideoTracks()[0] || null;
         return { stream, camActive: Boolean(this.cameraTrack), notice: null };
       } catch {
-        // Friendly fallback to audio-only if camera missing or denied!
         const audioOnly = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
         this.cameraTrack = null;
         return { stream: audioOnly, camActive: false, notice: "Camera unavailable — joined with audio only." };
@@ -200,11 +272,22 @@ export class WebRTCCallController {
     return { stream, camActive: false, notice: null };
   }
 
+  private markConnected() {
+    this.clearTimers();
+    this.emitState({
+      phase: "connected",
+      startedAt: this.state.startedAt || Date.now(),
+      notice: null,
+      error: null,
+      missed: false
+    });
+  }
+
   private createPeerConnection(peer: PartnerId, callId: string): RTCPeerConnection {
     if (this.pc) {
       try { this.pc.close(); } catch { /* noop */ }
     }
-    const pc = new RTCPeerConnection({ iceServers: ICE_SERVERS });
+    const pc = new RTCPeerConnection({ iceServers: getIceServers() });
     this.pc = pc;
     this.pendingIce = [];
     this.remoteStream = new MediaStream();
@@ -236,21 +319,27 @@ export class WebRTCCallController {
       this.emitState({ remoteStream: stream });
     };
 
+    pc.oniceconnectionstatechange = () => {
+      if (pc.iceConnectionState === "connected" || pc.iceConnectionState === "completed") {
+        this.markConnected();
+      } else if (pc.iceConnectionState === "failed") {
+        this.clearConnectWatchdogs();
+        this.teardown(
+          "Direct P2P call failed (strict Wi-Fi / mobile hotspot NAT). Use the Backup Room below — works everywhere!",
+          "error"
+        );
+      }
+    };
+
     pc.onconnectionstatechange = () => {
       if (pc.connectionState === "connected") {
-        this.clearTimers();
-        this.emitState({
-          phase: "connected",
-          startedAt: this.state.startedAt || Date.now(),
-          error: null
-        });
+        this.markConnected();
       } else if (pc.connectionState === "failed") {
-        this.emitState({
-          phase: "error",
-          error: "P2P connection failed (strict Wi-Fi/NAT?). Try the Backup Room link below."
-        });
-      } else if (pc.connectionState === "closed") {
-        // Handled by hangup
+        this.clearConnectWatchdogs();
+        this.teardown(
+          "Direct P2P call failed (strict Wi-Fi / mobile hotspot NAT). Use the Backup Room below — works everywhere!",
+          "error"
+        );
       }
     };
 
@@ -277,6 +366,14 @@ export class WebRTCCallController {
     if (this.state.phase !== "idle" && this.state.phase !== "ended" && this.state.phase !== "error") return;
     this.clearTimers();
 
+    if (this.channel && !this.subscribed) {
+      const ok = await this.waitForSignaling(3000);
+      if (!ok) {
+        this.teardown("Live connection is still reconnecting — please retry in 2 seconds.", "error");
+        return;
+      }
+    }
+
     const callId = `call_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
     try {
       const { stream, camActive, notice } = await this.acquireMedia(mode);
@@ -294,20 +391,21 @@ export class WebRTCCallController {
         startedAt: null,
         notice,
         error: null,
+        missed: false,
         localStream: stream,
         remoteStream: null
       });
 
-      this.sendSignal({ type: "ring", callId, from: this.me, to: peer, mode });
+      this.sendSignal({ type: "ring", callId, from: this.me, to: peer, mode, sentAt: Date.now() });
       this.startRingSound("outgoing");
 
       this.timeoutTimer = window.setTimeout(() => {
         if (this.state.phase === "calling" && this.state.callId === callId) {
           this.onMissedCall?.(peer, mode, "out");
-          this.sendSignal({ type: "hangup", callId, from: this.me!, to: peer });
-          this.teardown("No answer — partner may be offline or away.");
+          this.sendSignal({ type: "hangup", callId, from: this.me!, to: peer, missed: true });
+          this.teardown("No answer — partner missed the call.", "ended", true);
         }
-      }, 45000);
+      }, RING_EXPIRE_MS);
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Could not access microphone/camera.";
       this.teardown(msg, "error");
@@ -334,9 +432,11 @@ export class WebRTCCallController {
         screenOn: false,
         notice,
         error: null,
+        missed: false,
         localStream: stream
       });
 
+      this.startConnectWatchdogs(false);
       this.sendSignal({ type: "accept", callId, from: this.me, to: peer, mode: desiredMode });
       this.sendSignal({ type: "media-state", callId, from: this.me, to: peer, camOn: camActive, screenOn: false });
     } catch (err) {
@@ -355,7 +455,11 @@ export class WebRTCCallController {
 
   hangUp() {
     if (this.me && this.state.peer && this.state.callId) {
-      this.sendSignal({ type: "hangup", callId: this.state.callId, from: this.me, to: this.state.peer });
+      const wasUnanswered = this.state.phase === "calling";
+      if (wasUnanswered) {
+        this.onMissedCall?.(this.state.peer, this.state.mode, "out");
+      }
+      this.sendSignal({ type: "hangup", callId: this.state.callId, from: this.me, to: this.state.peer, missed: wasUnanswered });
     }
     this.teardown("Call ended.");
   }
@@ -371,7 +475,6 @@ export class WebRTCCallController {
     if (!this.me || !this.state.peer || !this.state.callId) return;
     const next = !this.state.camOn;
 
-    // If turning OFF
     if (!next) {
       if (this.cameraTrack) this.cameraTrack.enabled = false;
       this.emitState({ camOn: false });
@@ -386,7 +489,6 @@ export class WebRTCCallController {
       return;
     }
 
-    // Turning ON: reuse existing camera track or request a new one!
     try {
       if (!this.cameraTrack || this.cameraTrack.readyState === "ended") {
         const camStream = await navigator.mediaDevices.getUserMedia({ video: true });
@@ -399,14 +501,12 @@ export class WebRTCCallController {
           });
           this.localStream.addTrack(track);
         }
-        // Only push camera to peer if not currently screen-sharing
         if (!this.state.screenOn && this.pc) {
           const sender = this.pc.getSenders().find((s) => s.track?.kind === "video");
-          if (sender) {
-            await sender.replaceTrack(track);
-          } else {
+          if (sender) await sender.replaceTrack(track);
+          else {
             this.pc.addTrack(track, this.localStream || camStream);
-            await this.renegotiateOffer();
+            await this.renegotiateOffer(false);
           }
         }
       } else {
@@ -437,28 +537,22 @@ export class WebRTCCallController {
       await this.stopScreenShare();
       return;
     }
-
     if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
       this.emitState({ notice: "Screen sharing is not supported on this browser/device." });
       return;
     }
-
     try {
       const displayStream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false });
       const sTrack = displayStream.getVideoTracks()[0];
       if (!sTrack) return;
       this.screenTrack = sTrack;
-
-      sTrack.onended = () => {
-        this.stopScreenShare();
-      };
+      sTrack.onended = () => { this.stopScreenShare(); };
 
       const sender = this.pc.getSenders().find((s) => s.track?.kind === "video");
-      if (sender) {
-        await sender.replaceTrack(sTrack);
-      } else {
+      if (sender) await sender.replaceTrack(sTrack);
+      else {
         this.pc.addTrack(sTrack, this.localStream || displayStream);
-        await this.renegotiateOffer();
+        await this.renegotiateOffer(false);
       }
 
       const previewStream = new MediaStream([
@@ -474,9 +568,7 @@ export class WebRTCCallController {
         camOn: this.state.camOn,
         screenOn: true
       });
-    } catch {
-      // User cancelled share picker — ignore quietly
-    }
+    } catch { /* cancelled share picker */ }
   }
 
   private async stopScreenShare() {
@@ -511,10 +603,10 @@ export class WebRTCCallController {
     }
   }
 
-  private async renegotiateOffer() {
+  private async renegotiateOffer(iceRestart = false) {
     if (!this.pc || !this.me || !this.state.peer || !this.state.callId) return;
     try {
-      const offer = await this.pc.createOffer();
+      const offer = await this.pc.createOffer(iceRestart ? { iceRestart: true } : undefined);
       await this.pc.setLocalDescription(offer);
       this.sendSignal({
         type: "offer",
@@ -531,24 +623,38 @@ export class WebRTCCallController {
     if (!this.me || sig.to !== this.me) return;
 
     if (sig.type === "ring") {
-      // Ignore if already busy on another call
+      // Ignore stale ring signals delivered late after reconnect/sleep!
+      if (sig.sentAt && Date.now() - sig.sentAt > RING_EXPIRE_MS) {
+        this.onMissedCall?.(sig.from, sig.mode, "in");
+        return;
+      }
       if (this.state.phase !== "idle" && this.state.phase !== "ended" && this.state.phase !== "error") {
         this.sendSignal({ type: "decline", callId: sig.callId, from: this.me, to: sig.from, reason: "Busy on another call" });
         return;
       }
       this.clearTimers();
+      const ringCallId = sig.callId;
       this.emitState({
         phase: "ringing",
         mode: sig.mode,
         peer: sig.from,
-        callId: sig.callId,
+        callId: ringCallId,
         remoteCamOn: sig.mode === "video",
         remoteScreenOn: false,
         notice: null,
-        error: null
+        error: null,
+        missed: false
       });
       this.startRingSound("incoming");
       this.onIncomingAlert?.(sig.from, sig.mode);
+
+      // Receiver-side auto-expire so ringing NEVER gets stuck forever if hangup drops!
+      this.timeoutTimer = window.setTimeout(() => {
+        if (this.state.phase === "ringing" && this.state.callId === ringCallId) {
+          this.onMissedCall?.(sig.from, sig.mode, "in");
+          this.teardown(`Missed ${sig.mode === "video" ? "video" : "audio"} call.`, "ended", true);
+        }
+      }, RING_EXPIRE_MS);
       return;
     }
 
@@ -556,10 +662,11 @@ export class WebRTCCallController {
 
     if (sig.type === "accept") {
       this.clearTimers();
-      this.emitState({ phase: "connecting", remoteCamOn: sig.mode === "video" });
+      this.emitState({ phase: "connecting", remoteCamOn: sig.mode === "video", notice: null });
       const pc = this.createPeerConnection(sig.from, sig.callId);
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
+      this.startConnectWatchdogs(true);
       this.sendSignal({ type: "offer", callId: sig.callId, from: this.me, to: sig.from, sdp: offer });
       this.sendSignal({
         type: "media-state",
@@ -580,6 +687,8 @@ export class WebRTCCallController {
     if (sig.type === "hangup") {
       if (this.state.phase === "ringing" && this.state.peer) {
         this.onMissedCall?.(this.state.peer, this.state.mode, "in");
+        this.teardown(`Missed ${this.state.mode === "video" ? "video" : "audio"} call.`, "ended", true);
+        return;
       }
       this.teardown("Partner ended the call.");
       return;
@@ -616,7 +725,13 @@ export class WebRTCCallController {
     }
   }
 
-  private teardown(message: string | null, endPhase: "ended" | "error" | "idle" = message ? "ended" : "idle") {
+  private teardown(
+    message: string | null,
+    endPhase: "ended" | "error" | "idle" = message ? "ended" : "idle",
+    missed = false
+  ) {
+    const lastPeer = this.state.peer;
+    const lastMode = this.state.mode;
     this.clearTimers();
     if (this.screenTrack) { try { this.screenTrack.onended = null; this.screenTrack.stop(); } catch { /* noop */ } this.screenTrack = null; }
     if (this.cameraTrack) { try { this.cameraTrack.stop(); } catch { /* noop */ } this.cameraTrack = null; }
@@ -627,6 +742,7 @@ export class WebRTCCallController {
     if (this.pc) { try { this.pc.close(); } catch { /* noop */ } this.pc = null; }
     this.remoteStream = null;
     this.pendingIce = [];
+    this.iceRestartTried = false;
 
     if (endPhase === "idle") {
       this.emitState({ ...INITIAL_SNAPSHOT });
@@ -635,14 +751,17 @@ export class WebRTCCallController {
 
     this.emitState({
       ...INITIAL_SNAPSHOT,
+      peer: lastPeer,
+      mode: lastMode,
       phase: endPhase,
+      missed,
       notice: endPhase === "ended" ? message : null,
       error: endPhase === "error" ? message : null
     });
 
-    if (endPhase === "ended") {
+    if (endPhase === "ended" && !missed) {
       this.endedClearTimer = window.setTimeout(() => {
-        if (this.state.phase === "ended") this.emitState({ ...INITIAL_SNAPSHOT });
+        if (this.state.phase === "ended" && !this.state.missed) this.emitState({ ...INITIAL_SNAPSHOT });
       }, 2800);
     }
   }
@@ -654,6 +773,7 @@ export class WebRTCCallController {
 
   disconnectSignaling() {
     this.subscribed = false;
+    this.pendingSignals = [];
     try { this.bc?.close(); } catch { /* noop */ }
     this.bc = null;
     if (this.client && this.channel) {
