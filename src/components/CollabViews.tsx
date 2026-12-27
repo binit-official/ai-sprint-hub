@@ -25,6 +25,7 @@ import { DAYS, PARTNERS, TEACH_BACK_PHASES } from "../data/curriculum";
 import { safeUrl, uid } from "../lib/store";
 import { buildDailyTestBank, computeTestScore, getJumbledQuestions } from "../lib/testBank";
 import { GitHubPRsTab } from "./GitHubPRsTab";
+import type { GitHubPR } from "../lib/github";
 import type { LiveEvent } from "../lib/presence";
 import type { DayDefinition, PartnerId, SprintState, ViewId } from "../types";
 
@@ -45,12 +46,10 @@ function other(p: PartnerId): PartnerId {
   return p === "binit" ? "arman" : "binit";
 }
 
-/* ==================== SHARE WORK VIEW ==================== */
+/* ==================== SHARE WORK VIEW (UNIFIED: PRs FRONT & CENTER + PROOF FEED) ==================== */
 export function WorkView({
   state,
   curDay,
-  initialSubTab = "proofs",
-  subTabNonce = 0,
   onUpdate,
   onOpenProof,
   onToast,
@@ -58,20 +57,24 @@ export function WorkView({
 }: {
   state: SprintState;
   curDay: DayDefinition;
-  initialSubTab?: "proofs" | "prs";
-  subTabNonce?: number;
   onUpdate: (fn: (s: SprintState) => void) => void;
   onOpenProof: (dayId: string, partnerId: PartnerId) => void;
   onToast: (msg: string) => void;
   onEmitLive?: (kind: LiveEvent["kind"], title: string, detail: string, targetView?: ViewId, sourceId?: string) => void;
 }) {
-  const [subTab, setSubTab] = useState<"proofs" | "prs">(initialSubTab);
   const [filter, setFilter] = useState<"all" | "binit" | "arman" | "review">("all");
+  const [loadedPRs, setLoadedPRs] = useState<GitHubPR[]>([]);
   const active = state.settings.activeUser;
 
-  useEffect(() => {
-    if (subTabNonce > 0) setSubTab(initialSubTab);
-  }, [initialSubTab, subTabNonce]);
+  const allProofCount = DAYS.reduce((acc, d) => {
+    const ds = state.days[d.id];
+    return acc + (ds.proofs.binit ? 1 : 0) + (ds.proofs.arman ? 1 : 0);
+  }, 0);
+
+  const openPRsCount = loadedPRs.filter((p) => p.state === "open" && !p.merged).length;
+  const needsReviewCount = loadedPRs.filter((p) => p.state === "open" && !p.merged && p.reviewState === "waiting").length;
+  const approvedCount = loadedPRs.filter((p) => !p.merged && p.reviewState === "approved").length;
+  const mergedCount = loadedPRs.filter((p) => p.merged).length;
 
   const entries = DAYS.flatMap((d) => {
     const ds = state.days[d.id];
@@ -87,52 +90,63 @@ export function WorkView({
   }).reverse();
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
+      {/* Unified Header */}
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-tight">
-            {subTab === "prs" ? "GitHub Pull Requests" : "Share Work — Proof Feed"}
-          </h1>
+          <h1 className="text-2xl font-extrabold tracking-tight">Share Work &amp; Pull Requests</h1>
           <p className="text-sm text-[var(--text-muted)]">
-            {subTab === "prs"
-              ? "Live PRs, reviews, CI checks & merges pulled straight from your real GitHub repository."
-              : "Nothing counts until there's proof — and your partner runs it locally and fact-checks 1 claim."}
+            Everything in one place — live GitHub PRs right in front, followed by daily proofs, screenshots &amp; peer checks.
           </p>
         </div>
-        <div className="flex items-center gap-2 flex-wrap">
-          <div className="inline-flex gap-1 p-1 rounded-xl bg-[var(--surface-2)] border border-[var(--border)]">
-            <button
-              onClick={() => setSubTab("proofs")}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition ${
-                subTab === "proofs" ? "bg-[var(--surface-solid)] text-[var(--text)] shadow" : "text-[var(--text-muted)]"
-              }`}
-            >
-              Proof Feed
-            </button>
-            <button
-              onClick={() => setSubTab("prs")}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition ${
-                subTab === "prs" ? "bg-[var(--surface-solid)] text-[var(--text)] shadow" : "text-[var(--text-muted)]"
-              }`}
-            >
-              GitHub PRs
-            </button>
-          </div>
-          {subTab === "proofs" && (
-            <button
-              onClick={() => onOpenProof(curDay.id, active)}
-              className="btn-brand inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold cursor-pointer"
-            >
-              <Upload className="w-4 h-4" /> Submit Proof ({curDay.code})
-            </button>
-          )}
-        </div>
+        <button
+          onClick={() => onOpenProof(curDay.id, active)}
+          className="btn-brand inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold cursor-pointer"
+        >
+          <Upload className="w-4 h-4" /> Submit Proof ({curDay.code})
+        </button>
       </div>
 
-      {subTab === "prs" ? (
-        <GitHubPRsTab state={state} onUpdate={onUpdate} onToast={onToast} onEmitLive={onEmitLive} />
-      ) : (
-        <>
+      {/* Live Summary Strip */}
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+        {([
+          ["Open PRs", openPRsCount, "var(--binit)"],
+          ["Needs Review", needsReviewCount, "var(--amber)"],
+          ["Approved", approvedCount, "var(--green)"],
+          ["Merged", mergedCount, "var(--arman)"],
+          ["Proof Posts", allProofCount, "var(--text)"]
+        ] as const).map(([lbl, val, col]) => (
+          <div key={lbl} className="glass-card px-3.5 py-2.5">
+            <div className="text-[10.5px] font-bold uppercase tracking-wider text-[var(--text-faint)]">{lbl}</div>
+            <div className="text-xl font-extrabold font-mono mt-0.5" style={{ color: col }}>{val}</div>
+          </div>
+        ))}
+      </div>
+
+      {/* Section 1: Live GitHub PRs (FRONT & CENTER — no sub-tab click!) */}
+      <section className="space-y-3" id="github-prs">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <h2 className="text-base font-extrabold tracking-tight">Live GitHub Pull Requests</h2>
+          {state.settings.githubRepo && (
+            <span className="text-[11px] font-mono text-[var(--text-faint)]">{state.settings.githubRepo}</span>
+          )}
+        </div>
+        <GitHubPRsTab
+          state={state}
+          onUpdate={onUpdate}
+          onToast={onToast}
+          onEmitLive={onEmitLive}
+          onPRsLoaded={setLoadedPRs}
+        />
+      </section>
+
+      {/* Section 2: Daily Proof Feed (Directly Below) */}
+      <section className="space-y-3 pt-2 border-t border-[var(--border)]" id="proof-feed">
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <div>
+            <h2 className="text-base font-extrabold tracking-tight">Daily Proof Feed</h2>
+            <p className="text-xs text-[var(--text-muted)]">Screenshots, bug logs &amp; partner verification (linked automatically to matching PRs).</p>
+          </div>
           <div className="inline-flex gap-1 p-1 rounded-xl bg-[var(--surface-2)] border border-[var(--border)]">
         {([["all", "All"], ["binit", "Binit"], ["arman", "Arman"], ["review", "Needs Review"]] as const).map(([k, lbl]) => (
           <button
@@ -145,7 +159,8 @@ export function WorkView({
             {lbl}
           </button>
         ))}
-      </div>
+          </div>
+        </div>
 
       {entries.length === 0 ? (
         <div className="glass-card p-12 text-center border-dashed">
@@ -185,6 +200,25 @@ export function WorkView({
                     <span className="text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-[var(--surface-2)] border border-[var(--border)]">
                       {item.day.code} · {item.day.title}
                     </span>
+                    {(() => {
+                      const matched = loadedPRs.find((p) => p.matchedDayId === item.day.id && (!p.matchedPartner || p.matchedPartner === item.partner));
+                      if (!matched) return null;
+                      return (
+                        <a
+                          href={matched.htmlUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-[10.5px] font-mono font-bold px-2 py-0.5 rounded-full border"
+                          style={{
+                            background: matched.merged ? "var(--arman-soft)" : "var(--binit-soft)",
+                            borderColor: matched.merged ? "var(--arman-border)" : "var(--binit-border)",
+                            color: matched.merged ? "var(--arman)" : "var(--binit)"
+                          }}
+                        >
+                          PR #{matched.number} · {matched.merged ? "Merged" : matched.reviewState === "approved" ? "Approved" : "Open"}
+                        </a>
+                      );
+                    })()}
                     <span className="text-[11px] text-[var(--text-faint)]">{fmtDate(item.proof.updatedAt)}</span>
                   </div>
                   <div className="flex items-center gap-2">
@@ -251,8 +285,7 @@ export function WorkView({
           })}
         </div>
       )}
-        </>
-      )}
+      </section>
     </div>
   );
 }

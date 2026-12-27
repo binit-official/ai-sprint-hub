@@ -42,12 +42,14 @@ export function GitHubPRsTab({
   state,
   onUpdate,
   onToast,
-  onEmitLive
+  onEmitLive,
+  onPRsLoaded
 }: {
   state: SprintState;
   onUpdate: (fn: (s: SprintState) => void) => void;
   onToast: (msg: string) => void;
   onEmitLive?: EmitFn;
+  onPRsLoaded?: (prs: GitHubPR[]) => void;
 }) {
   const active: PartnerId = state.settings.activeUser;
   const savedRepo = state.settings.githubRepo || "";
@@ -75,6 +77,7 @@ export function GitHubPRsTab({
       return;
     }
     setPrs(res.prs);
+    onPRsLoaded?.(res.prs);
     setLastSynced(new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
 
     // Detect real PR transitions (including brand-new opened PRs!) and alert cleanly
@@ -98,7 +101,7 @@ export function GitHubPRsTab({
       }
     }
     savePRStateSnapshot(nextSnap);
-  }, [onEmitLive]);
+  }, [onEmitLive, onPRsLoaded]);
 
   useEffect(() => {
     if (savedRepo) {

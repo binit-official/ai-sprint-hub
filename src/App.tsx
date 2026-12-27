@@ -129,7 +129,6 @@ export function App() {
   const [state, setState] = useState<SprintState>(() => loadLocalState());
   const [sessionUser, setSessionUser] = useState<PartnerId | null>(() => getSavedSession());
   const [view, setView] = useState<ViewId>("today");
-  const [workSubTab, setWorkSubTab] = useState<{ tab: "proofs" | "prs"; nonce: number }>({ tab: "proofs", nonce: 0 });
   const [openGHPRCount, setOpenGHPRCount] = useState(0);
   const lastPRPollRef = useRef(0);
   const activityLogRef = useRef(state.activityLog);
@@ -421,7 +420,6 @@ export function App() {
 
   const handleSelectLiveEvent = useCallback((ev: LiveEvent) => {
     if (ev.kind === "pr") {
-      setWorkSubTab((p) => ({ tab: "prs", nonce: p.nonce + 1 }));
       setView("work");
     } else if (ev.targetView) {
       setView(ev.targetView);
@@ -1068,8 +1066,6 @@ export function App() {
                 <WorkView
                   state={state}
                   curDay={curDay}
-                  initialSubTab={workSubTab.tab}
-                  subTabNonce={workSubTab.nonce}
                   onUpdate={updateState}
                   onOpenProof={(dayId, partnerId) => setProofModal({ dayId, partnerId })}
                   onToast={showToast}
