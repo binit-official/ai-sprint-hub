@@ -23,6 +23,7 @@ import {
 import { DAYS, PARTNERS } from "../data/curriculum";
 import { uid } from "../lib/store";
 import { BankView } from "./BankView";
+import { BadgesView } from "./BadgesView";
 import type { LiveEvent } from "../lib/presence";
 import type { BankTxKind, PartnerId, SprintState, StudyCategory, StudyLogEntry, ViewId } from "../types";
 
@@ -184,7 +185,7 @@ export function FocusLabView({
 }: {
   state: SprintState;
   curDayId: string;
-  initialSubTab?: "timer" | "bank";
+  initialSubTab?: "timer" | "bank" | "badges";
   subTabNonce?: number;
   streakDays: number;
   timer: ActiveTimerState | null;
@@ -201,7 +202,7 @@ export function FocusLabView({
 }) {
   const active: PartnerId = state.settings.activeUser;
   const partner: PartnerId = active === "binit" ? "arman" : "binit";
-  const [subTab, setSubTab] = useState<"timer" | "bank">(initialSubTab);
+  const [subTab, setSubTab] = useState<"timer" | "bank" | "badges">(initialSubTab);
 
   useEffect(() => {
     if (subTabNonce > 0) setSubTab(initialSubTab);
@@ -330,12 +331,14 @@ export function FocusLabView({
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div>
           <h1 className="text-2xl font-extrabold tracking-tight flex items-center gap-2">
-            <Timer className="w-6 h-6 text-sky-400" /> {subTab === "bank" ? "Sprint Bank (₹ INR)" : "Focus Lab — Study Time Logs"}
+            <Timer className="w-6 h-6 text-sky-400" /> {subTab === "bank" ? "Sprint Bank (₹ INR)" : subTab === "badges" ? "Titles, Badges & Leaderboard" : "Focus Lab — Study Time Logs"}
           </h1>
           <p className="text-sm text-[var(--text-muted)]">
             {subTab === "bank"
               ? "Real rupee banking for your sprint — earn from deep work, withdraw via ATM, send UPI gifts & mutual loans."
-              : "Track real deep work with labels, Pomodoro presets, and Binit × Arman analytics. Timer keeps running across pages!"}
+              : subTab === "badges"
+                ? "Earn XP, climb ranks, equip custom titles, unlock 24 badges & track your friendly weekly lead!"
+                : "Track real deep work with labels, Pomodoro presets, and Binit × Arman analytics. Timer keeps running across pages!"}
           </p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
@@ -351,6 +354,12 @@ export function FocusLabView({
               className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition ${subTab === "bank" ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/35" : "text-[var(--text-muted)]"}`}
             >
               ₹ Sprint Bank
+            </button>
+            <button
+              onClick={() => setSubTab("badges")}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition ${subTab === "badges" ? "bg-amber-500/20 text-amber-300 border border-amber-500/35" : "text-[var(--text-muted)]"}`}
+            >
+              🏆 Badges &amp; Rank
             </button>
           </div>
           {subTab === "timer" && (
@@ -368,7 +377,7 @@ export function FocusLabView({
       <div className="flex items-center gap-2 flex-wrap text-[11px] font-semibold">
         <span className="px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300">Phase 1: Timer &amp; Logs (Live)</span>
         <span className="px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300">Phase 2: ₹ INR Sprint Bank &amp; ATM (Live)</span>
-        <span className="px-2.5 py-1 rounded-full bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text-faint)]">Phase 3: Titles &amp; Badges</span>
+        <span className="px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300">Phase 3: Titles &amp; Badges (Live)</span>
         <span className="px-2.5 py-1 rounded-full bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text-faint)]">Phase 4: 3D Living Pets &amp; Shop</span>
       </div>
 
@@ -380,6 +389,12 @@ export function FocusLabView({
           onToast={onToast}
           onEmitLive={onEmitLive}
           onBankSms={onBankSms}
+        />
+      ) : subTab === "badges" ? (
+        <BadgesView
+          state={state}
+          onUpdate={onUpdate}
+          onToast={onToast}
         />
       ) : (
         <>

@@ -68,6 +68,7 @@ import {
   playBankChime,
   pushBankTx
 } from "./lib/bank";
+import { BADGES, computePartnerStats, getActiveTitle } from "./lib/achievements";
 import { WebRTCCallController, type CallSnapshot } from "./lib/webrtc";
 import { loadGitHubToken, pollGitHubPRChanges } from "./lib/github";
 import {
@@ -203,7 +204,7 @@ export function App() {
 
   // Persistent Focus Timer (survives page navigation & tab reloads!)
   const [activeTimer, setActiveTimer] = useState<ActiveTimerState | null>(() => (sessionUser ? loadActiveTimer(sessionUser) : null));
-  const [focusSubTab, setFocusSubTab] = useState<{ tab: "timer" | "bank"; nonce: number }>({ tab: "timer", nonce: 0 });
+  const [focusSubTab, setFocusSubTab] = useState<{ tab: "timer" | "bank" | "badges"; nonce: number }>({ tab: "timer", nonce: 0 });
   const [bankSmsAlerts, setBankSmsAlerts] = useState<BankSmsAlert[]>([]);
   const [timerNow, setTimerNow] = useState(() => Date.now());
   const elapsedSec = computeElapsedSec(activeTimer, timerNow);
@@ -500,7 +501,7 @@ export function App() {
       awardBankCredit(sessionUser, PAY_RATES.topicDone, `Topic Covered (${dayBucket})`, `topic_${dayBucket}_${detail.slice(0, 40)}`);
     } else if (kind === "program") {
       awardBankCredit(sessionUser, PAY_RATES.programDone, `Program Completed (${dayBucket})`, `prog_${dayBucket}_${detail.slice(0, 40)}`);
-    } else if (kind === "milestone") {
+    } else if (kind === "milestone" && !sourceId?.startsWith("badge_")) {
       awardBankCredit(sessionUser, 1000, `All Programs Bonus (${dayBucket})`, `mile_${dayBucket}`);
     } else if (kind === "verify" && title.includes("Understood")) {
       const teacher: PartnerId = sessionUser === "binit" ? "arman" : "binit";
@@ -991,6 +992,29 @@ export function App() {
   ];
 
   const active = sessionUser || state.settings.activeUser;
+  const activeTitle = useMemo(() => getActiveTitle(state, active), [state, active]);
+
+  // Auto-unlock badges watcher (fires confetti + partner broadcast once per new badge!)
+  useEffect(() => {
+    if (!sessionUser) return;
+    const bStats = computePartnerStats(state, "binit");
+    const aStats = computePartnerStats(state, "arman");
+    const both = { binit: bStats, arman: aStats };
+    const saved = new Set(state.unlockedBadges?.[sessionUser] || []);
+    const newlyUnlocked = BADGES.filter((bd) => bd.evalFn(both[sessionUser], both).unlocked && !saved.has(bd.id));
+    if (newlyUnlocked.length === 0) return;
+
+    updateState((s) => {
+      if (!s.unlockedBadges) s.unlockedBadges = {};
+      const cur = new Set(s.unlockedBadges[sessionUser] || []);
+      for (const bd of newlyUnlocked) cur.add(bd.id);
+      s.unlockedBadges[sessionUser] = Array.from(cur);
+    });
+    const first = newlyUnlocked[0];
+    emitLive("milestone", `🏆 ${PARTNERS[sessionUser].name} unlocked ${first.icon} ${first.name}!`, first.desc, "focus", `badge_${first.id}`);
+    showToast(`🏆 Badge Unlocked: ${first.icon} ${first.name}!`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionUser, state.studyLogs?.length, state.bank?.accounts?.binit?.totalEarned, state.bank?.accounts?.arman?.totalEarned, state.applications.length, currentStreak]);
 
   if (!sessionUser) {
     return (
@@ -1040,7 +1064,7 @@ export function App() {
             <div className="text-xs font-extrabold truncate" style={{ color: active === "binit" ? "var(--binit)" : "var(--arman)" }}>
               {PARTNERS[active].name}
             </div>
-            <div className="text-[10px] text-[var(--text-faint)]">Signed in</div>
+            <div className="text-[10px] text-amber-300 font-semibold truncate">{activeTitle}</div>
           </div>
         </div>
         <button

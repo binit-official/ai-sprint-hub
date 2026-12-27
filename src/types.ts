@@ -463,6 +463,8 @@ export interface SprintState {
   quickChatSeenAt?: Partial<Record<PartnerId, string>>;
   studyLogs?: StudyLogEntry[];
   bank?: SprintBankState;
+  equippedTitles?: Partial<Record<PartnerId, string>>;
+  unlockedBadges?: Partial<Record<PartnerId, string[]>>;
   projects: Record<PartnerId, Record<string, ProjectUserState>>;
   hiringEdge: Record<PartnerId, Record<string, boolean>>;
   vscodeChecks: Record<PartnerId, Record<string, boolean>>;

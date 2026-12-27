@@ -125,6 +125,8 @@ export function createDefaultState(): SprintState {
     quickChatSeenAt: {},
     studyLogs: [],
     bank: createDefaultBankState(),
+    equippedTitles: {},
+    unlockedBadges: { binit: [], arman: [] },
     projects: {
       binit: emptyProjMap(),
       arman: emptyProjMap()
@@ -207,6 +209,8 @@ export function mergeWithDefaults(
       transactions: Array.isArray(loaded.bank.transactions) ? loaded.bank.transactions : [],
       loans: Array.isArray(loaded.bank.loans) ? loaded.bank.loans : []
     } : createDefaultBankState(),
+    equippedTitles: loaded.equippedTitles && typeof loaded.equippedTitles === "object" ? loaded.equippedTitles : {},
+    unlockedBadges: loaded.unlockedBadges && typeof loaded.unlockedBadges === "object" ? loaded.unlockedBadges : { binit: [], arman: [] },
     projects: {
       binit: { ...base.projects.binit, ...(loaded.projects?.binit || {}) },
       arman: { ...base.projects.arman, ...(loaded.projects?.arman || {}) }
@@ -379,6 +383,8 @@ export class RealtimeRoom {
       quickChatSeenAt: state.quickChatSeenAt || {},
       studyLogs: state.studyLogs || [],
       bank: state.bank || createDefaultBankState(),
+      equippedTitles: state.equippedTitles || {},
+      unlockedBadges: state.unlockedBadges || { binit: [], arman: [] },
       projects: state.projects,
       hiringEdge: state.hiringEdge,
       vscodeChecks: state.vscodeChecks,
