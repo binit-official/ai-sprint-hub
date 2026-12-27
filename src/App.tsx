@@ -1213,16 +1213,16 @@ export function App() {
             <button onClick={() => setMobileMenu(true)} className="md:hidden p-2 rounded-lg hover:bg-[var(--surface-hover)]">
               <Menu className="w-4 h-4" />
             </button>
-            <div className="flex items-center gap-1 p-1 rounded-xl bg-[var(--surface-2)] border border-[var(--border)]">
+            <div className="flex items-center gap-1 p-1 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] min-w-0 overflow-hidden max-w-[220px] sm:max-w-[290px]">
               <button
                 onClick={() => selectDay(state.settings.currentDayIndex - 1)}
-                className="p-1.5 rounded-lg hover:bg-[var(--surface-hover)] cursor-pointer"
+                className="p-1.5 rounded-lg hover:bg-[var(--surface-hover)] cursor-pointer shrink-0"
                 title="Previous day ([)"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
-              <div className="relative flex items-center max-w-[170px] sm:max-w-[245px] min-w-0 px-1.5 py-1 rounded-lg hover:bg-[var(--surface-hover)] cursor-pointer">
-                <span className="truncate whitespace-nowrap text-xs sm:text-[13px] font-bold pointer-events-none block">
+              <div className="relative flex items-center flex-1 min-w-0 overflow-hidden px-1.5 py-1 rounded-lg hover:bg-[var(--surface-hover)] cursor-pointer">
+                <span className="truncate whitespace-nowrap text-xs sm:text-[13px] font-bold pointer-events-none block w-full">
                   {curDay.code} · {formatShortDate(state.settings.sprintStartDate, state.settings.currentDayIndex)} — {curDay.title}
                 </span>
                 <select
@@ -1240,7 +1240,7 @@ export function App() {
               </div>
               <button
                 onClick={() => selectDay(state.settings.currentDayIndex + 1)}
-                className="p-1.5 rounded-lg hover:bg-[var(--surface-hover)] cursor-pointer"
+                className="p-1.5 rounded-lg hover:bg-[var(--surface-hover)] cursor-pointer shrink-0"
                 title="Next day (])"
               >
                 <ChevronRight className="w-4 h-4" />
