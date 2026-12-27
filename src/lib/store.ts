@@ -3,6 +3,7 @@ import { PROJECTS } from "../data/projects";
 import { DAYS, READINESS_ITEMS } from "../data/curriculum";
 import { DEFAULT_START_DATE, getAutoDayIndex } from "./dates";
 import { createDefaultBankState } from "./bank";
+import { createDefaultPartnerPets } from "./pets";
 import type { DayDefinition, DayState, QuizQuestion, SprintState } from "../types";
 
 export const STORAGE_KEY = "ai_sprint_hub_pro_v7";
@@ -127,6 +128,10 @@ export function createDefaultState(): SprintState {
     bank: createDefaultBankState(),
     equippedTitles: {},
     unlockedBadges: { binit: [], arman: [] },
+    pets: {
+      binit: createDefaultPartnerPets(),
+      arman: createDefaultPartnerPets()
+    },
     projects: {
       binit: emptyProjMap(),
       arman: emptyProjMap()
@@ -211,6 +216,10 @@ export function mergeWithDefaults(
     } : createDefaultBankState(),
     equippedTitles: loaded.equippedTitles && typeof loaded.equippedTitles === "object" ? loaded.equippedTitles : {},
     unlockedBadges: loaded.unlockedBadges && typeof loaded.unlockedBadges === "object" ? loaded.unlockedBadges : { binit: [], arman: [] },
+    pets: {
+      binit: loaded.pets?.binit ? { ...createDefaultPartnerPets(), ...loaded.pets.binit } : createDefaultPartnerPets(),
+      arman: loaded.pets?.arman ? { ...createDefaultPartnerPets(), ...loaded.pets.arman } : createDefaultPartnerPets()
+    },
     projects: {
       binit: { ...base.projects.binit, ...(loaded.projects?.binit || {}) },
       arman: { ...base.projects.arman, ...(loaded.projects?.arman || {}) }
@@ -385,6 +394,10 @@ export class RealtimeRoom {
       bank: state.bank || createDefaultBankState(),
       equippedTitles: state.equippedTitles || {},
       unlockedBadges: state.unlockedBadges || { binit: [], arman: [] },
+      pets: state.pets || {
+        binit: createDefaultPartnerPets(),
+        arman: createDefaultPartnerPets()
+      },
       projects: state.projects,
       hiringEdge: state.hiringEdge,
       vscodeChecks: state.vscodeChecks,

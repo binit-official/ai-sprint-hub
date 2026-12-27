@@ -24,6 +24,7 @@ import { DAYS, PARTNERS } from "../data/curriculum";
 import { uid } from "../lib/store";
 import { BankView } from "./BankView";
 import { BadgesView } from "./BadgesView";
+import { PetsView } from "./PetsView";
 import type { LiveEvent } from "../lib/presence";
 import type { BankTxKind, PartnerId, SprintState, StudyCategory, StudyLogEntry, ViewId } from "../types";
 
@@ -181,11 +182,12 @@ export function FocusLabView({
   onUpdate,
   onToast,
   onEmitLive,
-  onBankSms
+  onBankSms,
+  onSubTabChange
 }: {
   state: SprintState;
   curDayId: string;
-  initialSubTab?: "timer" | "bank" | "badges";
+  initialSubTab?: "timer" | "bank" | "badges" | "pets";
   subTabNonce?: number;
   streakDays: number;
   timer: ActiveTimerState | null;
@@ -199,14 +201,19 @@ export function FocusLabView({
   onToast: (msg: string) => void;
   onEmitLive?: (kind: LiveEvent["kind"], title: string, detail: string, targetView?: ViewId, sourceId?: string) => void;
   onBankSms: (kind: BankTxKind, amount: number, title: string, ref: string, bal: number, wallet?: number) => void;
+  onSubTabChange?: (tab: "timer" | "bank" | "badges" | "pets") => void;
 }) {
   const active: PartnerId = state.settings.activeUser;
   const partner: PartnerId = active === "binit" ? "arman" : "binit";
-  const [subTab, setSubTab] = useState<"timer" | "bank" | "badges">(initialSubTab);
+  const [subTab, setSubTab] = useState<"timer" | "bank" | "badges" | "pets">(initialSubTab);
 
   useEffect(() => {
     if (subTabNonce > 0) setSubTab(initialSubTab);
   }, [initialSubTab, subTabNonce]);
+
+  useEffect(() => {
+    onSubTabChange?.(subTab);
+  }, [subTab, onSubTabChange]);
 
   // Pre-start controls
   const [setupMode, setSetupMode] = useState<"stopwatch" | "pomodoro">("pomodoro");
@@ -331,18 +338,20 @@ export function FocusLabView({
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div>
           <h1 className="text-2xl font-extrabold tracking-tight flex items-center gap-2">
-            <Timer className="w-6 h-6 text-sky-400" /> {subTab === "bank" ? "Sprint Bank (₹ INR)" : subTab === "badges" ? "Titles, Badges & Leaderboard" : "Focus Lab — Study Time Logs"}
+            <Timer className="w-6 h-6 text-sky-400" /> {subTab === "bank" ? "Sprint Bank (₹ INR)" : subTab === "badges" ? "Titles, Badges & Leaderboard" : subTab === "pets" ? "3D Living Pets & Shop" : "Focus Lab — Study Time Logs"}
           </h1>
           <p className="text-sm text-[var(--text-muted)]">
             {subTab === "bank"
               ? "Real rupee banking for your sprint — earn from deep work, withdraw via ATM, send UPI gifts & mutual loans."
               : subTab === "badges"
                 ? "Earn XP, climb ranks, equip custom titles, unlock 24 badges & track your friendly weekly lead!"
-                : "Track real deep work with labels, Pomodoro presets, and Binit × Arman analytics. Timer keeps running across pages!"}
+                : subTab === "pets"
+                  ? "True 3D WebGL living animals — adopt a free Squirrel or Mouse, dress them in 3D gear, manage your Pet House & shop with ₹."
+                  : "Track real deep work with labels, Pomodoro presets, and Binit × Arman analytics. Timer keeps running across pages!"}
           </p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
-          <div className="inline-flex gap-1 p-1 rounded-xl bg-[var(--surface-2)] border border-[var(--border)]">
+          <div className="inline-flex gap-1 p-1 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] flex-wrap">
             <button
               onClick={() => setSubTab("timer")}
               className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition ${subTab === "timer" ? "bg-[var(--surface-solid)] text-[var(--text)] shadow" : "text-[var(--text-muted)]"}`}
@@ -361,6 +370,12 @@ export function FocusLabView({
             >
               🏆 Badges &amp; Rank
             </button>
+            <button
+              onClick={() => setSubTab("pets")}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition ${subTab === "pets" ? "bg-pink-500/20 text-pink-300 border border-pink-500/35" : "text-[var(--text-muted)]"}`}
+            >
+              🐾 3D Pets &amp; Shop
+            </button>
           </div>
           {subTab === "timer" && (
             <button
@@ -373,12 +388,12 @@ export function FocusLabView({
         </div>
       </div>
 
-      {/* Upcoming Phase Roadmap Hint */}
+      {/* Phase Status Strip */}
       <div className="flex items-center gap-2 flex-wrap text-[11px] font-semibold">
         <span className="px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300">Phase 1: Timer &amp; Logs (Live)</span>
         <span className="px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300">Phase 2: ₹ INR Sprint Bank &amp; ATM (Live)</span>
         <span className="px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300">Phase 3: Titles &amp; Badges (Live)</span>
-        <span className="px-2.5 py-1 rounded-full bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text-faint)]">Phase 4: 3D Living Pets &amp; Shop</span>
+        <span className="px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300">Phase 4: 3D Living Pets &amp; Shop (Live)</span>
       </div>
 
       {subTab === "bank" ? (
@@ -395,6 +410,16 @@ export function FocusLabView({
           state={state}
           onUpdate={onUpdate}
           onToast={onToast}
+        />
+      ) : subTab === "pets" ? (
+        <PetsView
+          state={state}
+          studying={Boolean(timer?.running)}
+          onUpdate={onUpdate}
+          onToast={onToast}
+          onEmitLive={onEmitLive}
+          onBankSms={onBankSms}
+          onGoToBank={() => setSubTab("bank")}
         />
       ) : (
         <>

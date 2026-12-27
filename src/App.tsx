@@ -69,6 +69,8 @@ import {
   pushBankTx
 } from "./lib/bank";
 import { BADGES, computePartnerStats, getActiveTitle } from "./lib/achievements";
+import { computeLivePetStats, ensurePartnerPets } from "./lib/pets";
+import { FloatingPetDock } from "./components/FloatingPetDock";
 import { WebRTCCallController, type CallSnapshot } from "./lib/webrtc";
 import { loadGitHubToken, pollGitHubPRChanges } from "./lib/github";
 import {
@@ -204,7 +206,8 @@ export function App() {
 
   // Persistent Focus Timer (survives page navigation & tab reloads!)
   const [activeTimer, setActiveTimer] = useState<ActiveTimerState | null>(() => (sessionUser ? loadActiveTimer(sessionUser) : null));
-  const [focusSubTab, setFocusSubTab] = useState<{ tab: "timer" | "bank" | "badges"; nonce: number }>({ tab: "timer", nonce: 0 });
+  const [focusSubTab, setFocusSubTab] = useState<{ tab: "timer" | "bank" | "badges" | "pets"; nonce: number }>({ tab: "timer", nonce: 0 });
+  const [activeFocusSubTab, setActiveFocusSubTab] = useState<"timer" | "bank" | "badges" | "pets">("timer");
   const [bankSmsAlerts, setBankSmsAlerts] = useState<BankSmsAlert[]>([]);
   const [timerNow, setTimerNow] = useState(() => Date.now());
   const elapsedSec = computeElapsedSec(activeTimer, timerNow);
@@ -1377,6 +1380,7 @@ export function App() {
                   onToast={showToast}
                   onEmitLive={emitLive}
                   onBankSms={pushBankSms}
+                  onSubTabChange={setActiveFocusSubTab}
                 />
               )}
               {view === "setup" && (
@@ -1666,6 +1670,32 @@ export function App() {
           });
           emitLive("slate", `📞 ${PARTNERS[active].name} shared a Backup Call Room`, url, "slate");
           showToast("Sent Backup Room link to Shared Slate & notified partner!");
+        }}
+      />
+
+      {/* Floating 3D Living Pet Companion Dock */}
+      <FloatingPetDock
+        state={state}
+        studying={Boolean(activeTimer?.running)}
+        hiddenOnPetsView={view === "focus" && activeFocusSubTab === "pets"}
+        onToggleMinimize={() => {
+          updateState((s) => {
+            const ps = ensurePartnerPets(s, active);
+            ps.dockMinimized = !ps.dockMinimized;
+          });
+        }}
+        onOpenPets={() => {
+          setFocusSubTab((p) => ({ tab: "pets", nonce: p.nonce + 1 }));
+          setView("focus");
+        }}
+        onPetClicked={(petId) => {
+          updateState((s) => {
+            const ps = ensurePartnerPets(s, active);
+            const p = ps.ownedPets.find((x) => x.id === petId);
+            if (!p) return;
+            p.mood = Math.min(100, Math.round(computeLivePetStats(p).mood + 8));
+            p.lastUpdatedAt = new Date().toISOString();
+          });
         }}
       />
 

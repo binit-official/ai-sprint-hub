@@ -442,6 +442,55 @@ export interface ActivityLogEntry {
   createdAt: string;
 }
 
+export type PetSpeciesId =
+  | "squirrel"
+  | "mouse"
+  | "cat"
+  | "dog"
+  | "owl"
+  | "fox"
+  | "bot"
+  | "dragon";
+
+export type PetAccessoryId =
+  | "shades"
+  | "headphones"
+  | "gradcap"
+  | "goldchain"
+  | "crown";
+
+export type PetRoomId = "desk" | "forest" | "neon" | "lunar";
+
+export type PetTreatId = "acorn" | "cheese" | "ramen" | "thermal";
+
+export interface OwnedPet {
+  id: string;
+  species: PetSpeciesId;
+  nickname: string;
+  location: "screen" | "house";
+  hunger: number;        // 0..100
+  mood: number;          // 0..100
+  energy: number;        // 0..100
+  accessories: PetAccessoryId[];
+  adoptedAt: string;
+  lastUpdatedAt: string;
+  lastFedAt?: string;
+  lastPlayedAt?: string;
+}
+
+export interface PartnerPetState {
+  starterClaimed: boolean;
+  ownedPets: OwnedPet[];
+  primaryPetId: string | null;
+  activeRoom: PetRoomId;
+  ownedRooms: PetRoomId[];
+  ownedAccessories: PetAccessoryId[];
+  treatInventory: Partial<Record<PetTreatId, number>>;
+  dockMinimized?: boolean;
+  totalPetsCount?: number;
+  totalFeedsCount?: number;
+}
+
 export interface SprintState {
   version: number;
   updatedAt: string;
@@ -465,6 +514,7 @@ export interface SprintState {
   bank?: SprintBankState;
   equippedTitles?: Partial<Record<PartnerId, string>>;
   unlockedBadges?: Partial<Record<PartnerId, string[]>>;
+  pets?: Partial<Record<PartnerId, PartnerPetState>>;
   projects: Record<PartnerId, Record<string, ProjectUserState>>;
   hiringEdge: Record<PartnerId, Record<string, boolean>>;
   vscodeChecks: Record<PartnerId, Record<string, boolean>>;
