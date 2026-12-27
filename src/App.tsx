@@ -32,7 +32,7 @@ import {
   uid
 } from "./lib/store";
 import { buildSprintICS, daysUntilDate, formatShortDate, getAutoDayIndex } from "./lib/dates";
-import type { ActivityLogEntry, PartnerId, SprintState, SyncStatus, ViewId } from "./types";
+import type { ActivityLogEntry, PartnerId, QuickChatMessage, SprintState, SyncStatus, ViewId } from "./types";
 import { LoginScreen } from "./components/LoginScreen";
 import { TodayView } from "./components/TodayView";
 import { SlateView } from "./components/SlateView";
@@ -44,6 +44,7 @@ import { CommandPalette } from "./components/CommandPalette";
 import { AppModal, DoubtModal, MetricModal, ProofModal, SettingsModal } from "./components/Modals";
 import { ActivityBellButton, LivePopupStack, MyStatusSelector, PartnerPresencePill } from "./components/LiveBanner";
 import { CallHeaderButtons, CallOverlay } from "./components/CallOverlay";
+import { QuickChatWidget } from "./components/QuickChatWidget";
 import { WebRTCCallController, type CallSnapshot } from "./lib/webrtc";
 import { loadGitHubToken, pollGitHubPRChanges } from "./lib/github";
 import {
@@ -80,6 +81,15 @@ function mergeActivityLogs(prevLog?: ActivityLogEntry[], remoteLog?: ActivityLog
   return Array.from(map.values())
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
     .slice(0, 40);
+}
+
+function mergeQuickChat(prev?: QuickChatMessage[], remote?: QuickChatMessage[]): QuickChatMessage[] {
+  const map = new globalThis.Map<string, QuickChatMessage>();
+  for (const m of prev || []) if (m?.id) map.set(m.id, m);
+  for (const m of remote || []) if (m?.id) map.set(m.id, m);
+  return Array.from(map.values())
+    .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())
+    .slice(-100);
 }
 
 function buildCombinedActivity(
@@ -155,6 +165,9 @@ export function App() {
   const [livePopups, setLivePopups] = useState<LiveEvent[]>([]);
   const [ephemeralEvents, setEphemeralEvents] = useState<LiveEvent[]>([]);
   const [bellOpen, setBellOpen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
+  const chatOpenRef = useRef(false);
+  chatOpenRef.current = chatOpen;
   const [lastSeenAt, setLastSeenAt] = useState<string>(() => (sessionUser ? loadLastSeenActivityAt(sessionUser) : ""));
   const [clearedAt, setClearedAt] = useState<string>(() => (sessionUser ? loadClearedActivityAt(sessionUser) : ""));
   const seenIdsRef = useRef<Set<string>>(sessionUser ? loadSeenEventIds(sessionUser) : new Set());
@@ -227,12 +240,25 @@ export function App() {
   }, []);
 
   const showLivePopup = useCallback((ev: LiveEvent) => {
+    if (ev.kind === "chat" && chatOpenRef.current) return; // Silent when chat drawer is already open!
+
     const canBatch = ev.kind === "topic" || ev.kind === "program";
+    const isChatReplace = ev.kind === "chat";
     const now = Date.now();
     let mergedAsBatch = false;
 
     setLivePopups((prev) => {
       if (prev.some((x) => x.id === ev.id)) return prev;
+      if (isChatReplace) {
+        const idx = prev.findIndex((x) => x.from === ev.from && x.kind === "chat");
+        if (idx >= 0) {
+          const existing = prev[idx];
+          const nextCount = (existing.count || 1) + 1;
+          const copy = [...prev];
+          copy[idx] = { ...ev, count: nextCount };
+          return copy;
+        }
+      }
       if (canBatch) {
         const idx = prev.findIndex(
           (x) => x.from === ev.from && x.kind === ev.kind && now - new Date(x.createdAt).getTime() < BATCH_WINDOW_MS
@@ -264,6 +290,7 @@ export function App() {
       if (
         document.hidden ||
         ev.kind === "slate" ||
+        ev.kind === "chat" ||
         ev.kind === "break" ||
         ev.kind === "swap" ||
         ev.kind === "pr" ||
@@ -398,7 +425,7 @@ export function App() {
     saveSeenEventIds(sessionUser, seenIdsRef.current);
 
     // Pop up at most the 2 newest recent items (prevents popup floods after being offline for days)
-    const highPriorityKinds = new Set(["slate", "break", "swap", "pr", "nudge", "doubt", "proof", "test", "milestone", "verify", "status"]);
+    const highPriorityKinds = new Set(["slate", "chat", "break", "swap", "pr", "nudge", "doubt", "proof", "test", "milestone", "verify", "status"]);
     const toPopup = unseenPartner
       .filter((ev) => {
         const ageMs = now - new Date(ev.createdAt).getTime();
@@ -420,7 +447,9 @@ export function App() {
   }, [sessionUser, combinedActivity, lastSeenAt]);
 
   const handleSelectLiveEvent = useCallback((ev: LiveEvent) => {
-    if (ev.kind === "pr") {
+    if (ev.kind === "chat") {
+      setChatOpen(true);
+    } else if (ev.kind === "pr") {
       setView("work");
     } else if (ev.targetView) {
       setView(ev.targetView);
@@ -450,6 +479,11 @@ export function App() {
             {
               ...remote,
               activityLog: mergeActivityLogs(prev.activityLog, remote.activityLog),
+              quickChat: mergeQuickChat(prev.quickChat, remote.quickChat),
+              quickChatSeenAt: {
+                ...(prev.quickChatSeenAt || {}),
+                ...(remote.quickChatSeenAt || {})
+              },
               settings: {
                 ...prev.settings,
                 sprintStartDate: remote.settings?.sprintStartDate ?? prev.settings.sprintStartDate,
@@ -1290,6 +1324,21 @@ export function App() {
         popups={livePopups}
         onDismiss={(id) => setLivePopups((prev) => prev.filter((x) => x.id !== id))}
         onSelect={handleSelectLiveEvent}
+      />
+
+      {/* Floating Quick Small-Talk Chat Drawer */}
+      <QuickChatWidget
+        state={state}
+        open={chatOpen}
+        onToggleOpen={setChatOpen}
+        supabaseClient={roomRef.current.getClient()}
+        partnerPresence={othersPresence[active === "binit" ? "arman" : "binit"]}
+        onUpdate={updateState}
+        onToast={showToast}
+        onStartCall={(peer, mode) => callCtrlRef.current?.startCall(peer, mode)}
+        onSendChatNotify={(msg) => {
+          emitLive("chat", `💬 ${PARTNERS[active].name}`, msg.text.slice(0, 120), undefined, msg.id);
+        }}
       />
 
       {/* WebRTC Audio / Video / Screen Share Call Overlay */}

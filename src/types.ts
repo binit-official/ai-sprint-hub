@@ -253,7 +253,15 @@ export interface SprintSettings {
   passwordHashes: Record<PartnerId, string>;
 }
 
-export type ActivityKind = "online" | "status" | "topic" | "program" | "milestone" | "verify" | "proof" | "doubt" | "slate" | "test" | "break" | "swap" | "pr" | "nudge";
+export type ActivityKind = "online" | "status" | "topic" | "program" | "milestone" | "verify" | "proof" | "doubt" | "slate" | "test" | "break" | "swap" | "pr" | "nudge" | "chat";
+
+export interface QuickChatMessage {
+  id: string;
+  author: PartnerId;
+  text: string;
+  reactions?: Partial<Record<PartnerId, string>>;
+  createdAt: string;
+}
 
 export type NudgeStatus = "open" | "working" | "done_pending" | "resolved";
 
@@ -376,6 +384,8 @@ export interface SprintState {
   swapRequests?: SwapRequest[];
   swappedTopics?: Record<string, SwappedTopicEntry>;
   nudges?: PartnerNudge[];
+  quickChat?: QuickChatMessage[];
+  quickChatSeenAt?: Partial<Record<PartnerId, string>>;
   projects: Record<PartnerId, Record<string, ProjectUserState>>;
   hiringEdge: Record<PartnerId, Record<string, boolean>>;
   vscodeChecks: Record<PartnerId, Record<string, boolean>>;
