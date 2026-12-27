@@ -249,10 +249,38 @@ export interface SprintSettings {
   supabaseUrl: string;
   supabaseAnonKey: string;
   roomId: string;
+  githubRepo?: string;
   passwordHashes: Record<PartnerId, string>;
 }
 
-export type ActivityKind = "online" | "status" | "topic" | "program" | "milestone" | "verify" | "proof" | "doubt" | "slate" | "test" | "break" | "swap";
+export type ActivityKind = "online" | "status" | "topic" | "program" | "milestone" | "verify" | "proof" | "doubt" | "slate" | "test" | "break" | "swap" | "pr" | "nudge";
+
+export type NudgeStatus = "open" | "working" | "done_pending" | "resolved";
+
+export interface NudgeReply {
+  id: string;
+  author: PartnerId;
+  text: string;
+  createdAt: string;
+}
+
+export interface PartnerNudge {
+  id: string;
+  dayId: string;
+  itemKey: string;          // e.g. "topic_0", program step.id, "pr_12", "block_build"
+  itemType: "topic" | "program" | "pr" | "block";
+  checkOwner?: PartnerId;   // taskChecks bucket for auto-detected completion hint
+  itemTitle: string;
+  from: PartnerId;
+  to: PartnerId;
+  reason: string;
+  note: string;
+  eta?: string;
+  status: NudgeStatus;
+  replies: NudgeReply[];
+  createdAt: string;
+  updatedAt: string;
+}
 
 export type DayBreakMode = "solo" | "joint" | "lite";
 
@@ -347,6 +375,7 @@ export interface SprintState {
   catchUpQueue?: CatchUpItem[];
   swapRequests?: SwapRequest[];
   swappedTopics?: Record<string, SwappedTopicEntry>;
+  nudges?: PartnerNudge[];
   projects: Record<PartnerId, Record<string, ProjectUserState>>;
   hiringEdge: Record<PartnerId, Record<string, boolean>>;
   vscodeChecks: Record<PartnerId, Record<string, boolean>>;

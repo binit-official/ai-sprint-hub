@@ -132,11 +132,13 @@ export const DAYS: DayDefinition[] = [
     defaultContract: "`fetch_items() -> list[ItemDict]` feeds `save_items(conn, items)` into SQLite.",
     binit: [
       { tag: "core", text: "`httpx.AsyncClient`, `asyncio.gather`, semaphores, REST headers/auth" },
-      { tag: "core", text: "Retries with exponential backoff + jitter on 429/5xx" }
+      { tag: "core", text: "Retries with exponential backoff + jitter on 429/5xx" },
+      { tag: "core", text: "API design (versioning, pagination, standard error format) & rate-limit algos (token bucket vs sliding window)" }
     ],
     arman: [
       { tag: "core", text: "Git PR flow, SQL (`SELECT`/`JOIN`/`GROUP BY`/indexes), SQLite CRUD" },
-      { tag: "core", text: "`.env` + pre-commit secret scanning (`gitleaks`)" }
+      { tag: "core", text: "`.env` + pre-commit secret scanning (`gitleaks`)" },
+      { tag: "core", text: "DB transaction isolation levels, webhooks & idempotency keys (safe retries)" }
     ],
     merged: "Async API fetcher storing normalized rows in SQLite + unit tests + GitHub Actions CI.",
     interviewAngle: "Why async concurrency cuts LLM latency dramatically vs sequential sync loops.",
@@ -332,8 +334,8 @@ export const DAYS: DayDefinition[] = [
     id: "D12", code: "Day 12", phase: "Week 2 · DL & LLMs", title: "Prompting & Context Engineering",
     bothCore: false, swapTest: false, milestone: "", picksFirst: "Arman",
     defaultContract: "Prompts live as versioned YAML/JSON with `{id, version, system, user_template}`.",
-    binit: [{ tag: "core", text: "Zero/few-shot, CoT, role, ReAct, **prompt caching layout** (static prefix first!), token budgets/compaction" }],
-    arman: [{ tag: "core", text: "System prompts, versioned templates, prompt injection attacks & defenses, adversarial tests" }],
+    binit: [{ tag: "core", text: "Zero/few-shot, CoT, role, ReAct, **prompt caching layout** (static prefix first!), token budgets/compaction" }, { tag: "core", text: "**Jailbreaks vs prompt injection** (red-team distinction)" }],
+    arman: [{ tag: "core", text: "System prompts, versioned templates, prompt injection attacks & defenses, adversarial tests" }, { tag: "core", text: "**Content moderation** layer (input/output safety classifier)" }],
     merged: "Versioned prompt library + automated prompt regression test suite.",
     interviewAngle: "Putting dynamic user timestamps at the top of the system prompt destroys prompt caching!",
     doneCriteria: ["Static instructions/tools placed BEFORE dynamic context", "3 prompt-injection attempts tested & documented", "Prompts loaded from YAML with version tag"],
@@ -349,8 +351,8 @@ export const DAYS: DayDefinition[] = [
     id: "D13", code: "Day 13", phase: "Week 2 · DL & LLMs", title: "Production LLM APIs",
     bothCore: false, swapTest: false, milestone: "", picksFirst: "Binit",
     defaultContract: "`generate_structured(prompt, Schema) -> (Schema, UsageMetrics)` with retries & cost.",
-    binit: [{ tag: "core", text: "Messages/roles, async streaming, history/sliding window, token counting, provider abstraction (LiteLLM/compat)" }],
-    arman: [{ tag: "core", text: "Pydantic structured outputs, strict schema vs JSON mode, refusals/truncation, tool calling, retries/fallback/cost" }],
+    binit: [{ tag: "core", text: "Messages/roles, async streaming, history/sliding window, token counting, provider abstraction (LiteLLM/compat)" }, { tag: "core", text: "Input vs output **token pricing calculator** (cost per 1K requests)" }],
+    arman: [{ tag: "core", text: "Pydantic structured outputs, strict schema vs JSON mode, refusals/truncation, tool calling, retries/fallback/cost" }, { tag: "core", text: "**Batch inference** (cheap async bulk LLM jobs)" }],
     merged: "Async CLI/API: messy request → validated JSON + streaming + cost log + mocked pytest tests.",
     interviewAngle: "Never trust raw `json.loads()` on LLM output — handle schema validation, refusal, and `max_tokens`.",
     doneCriteria: ["Mocked pytest covers valid JSON, bad JSON retry, timeout, and truncation", "Streaming yields tokens live", "Every call logs tokens & estimated USD cost"],
@@ -385,9 +387,9 @@ export const DAYS: DayDefinition[] = [
     id: "D15", code: "Day 15", phase: "Week 3 · RAG & Agents", title: "RAG Core + Real Ingestion",
     bothCore: true, swapTest: false, milestone: "Golden Eval Starts", picksFirst: "Binit",
     defaultContract: "`Chunk(id, doc_id, text, page, tenant_id, permissions, hash, embedding)` shared by both.",
-    binit: [{ tag: "core", text: "Messy PDF parsing (tables/layout/OCR fallback), chunking strategies, dedup & incremental re-indexing" }],
-    arman: [{ tag: "core", text: "Retrieval, context packing, grounded prompt, inline citations, embedding-drift note, doc-level ACL filter" }],
-    merged: "PDF chatbot API with citations + **first 25–30 golden Q&A pairs** saved in `eval/`.",
+    binit: [{ tag: "core", text: "Messy PDF parsing (tables/layout/OCR fallback), chunking strategies, dedup & incremental re-indexing" }, { tag: "core", text: "**Contextual retrieval** (prepend section summary before embedding)" }],
+    arman: [{ tag: "core", text: "Retrieval, context packing, grounded prompt, inline citations, embedding-drift note, doc-level ACL filter" }, { tag: "core", text: "**Parent-child chunks** (match small chunk, return bigger parent)" }],
+    merged: "PDF chatbot API with citations + **50 golden Q&A pairs** saved in `eval/`.",
     interviewAngle: "Production RAG fails on dirty PDFs, stale chunks, and leaked permissions—not prompts.",
     doneCriteria: ["Re-ingesting same PDF skips duplicate chunks via SHA-256 hash", "Answers show `[doc:page]` citations", "25–30 golden Q&A pairs committed in `eval/`"],
     docsRef: "PyMuPDF / Docling / Unstructured docs, pgvector filtering",
@@ -404,13 +406,13 @@ export const DAYS: DayDefinition[] = [
     defaultContract: "`retrieve(query, filters, k) -> list[ScoredChunk]` stays drop-in swappable for evals.",
     binit: [
       { tag: "core", text: "BM25, hybrid search, RRF fusion, query rewriting, multi-query, metadata filters" },
-      { tag: "know", text: "HyDE concept" }
+      { tag: "know", text: "HyDE concept & **Agentic RAG** (agent decides what/how many times to search)" }
     ],
     arman: [
       { tag: "core", text: "Cross-encoder reranking, compression, parent-doc retrieval + 1 VLM demo (parse PDF chart/table)" },
-      { tag: "know", text: "Self-RAG / Graph RAG awareness" }
+      { tag: "know", text: "Self-RAG / Graph RAG awareness + **nDCG** ranking intuition" }
     ],
-    merged: "Upgrade capstone RAG and record **before vs after** scores on the 25–30 golden questions.",
+    merged: "Upgrade capstone RAG and record **before vs after** scores on the **50 golden questions**.",
     interviewAngle: "Why RRF avoids score-calibration headaches between BM25 and cosine similarity.",
     doneCriteria: ["Hybrid + rerank measurably beats v1 on golden set", "1 chart/table PDF page parsed via VLM", "v2 row logged in Capstone Metrics"],
     docsRef: "Cross-Encoder / BGE-reranker docs, Postgres `tsvector` BM25/FTS",
@@ -425,9 +427,10 @@ export const DAYS: DayDefinition[] = [
     id: "D17", code: "Day 17", phase: "Week 3 · RAG & Agents", title: "RAG Evaluation Suite",
     bothCore: true, swapTest: false, milestone: "", picksFirst: "Binit",
     defaultContract: "Eval runner outputs JSON `{config_name, recall@k, mrr, ndcg, faithfulness, relevancy}`.",
-    binit: [{ tag: "core", text: "Retrieval eval: recall@k, MRR, NDCG, context precision/recall, synthetic Q&A" }],
+    binit: [{ tag: "core", text: "Retrieval eval: recall@k, MRR, NDCG, context precision/recall, synthetic Q&A (target **50 Qs**)" }],
     arman: [
       { tag: "core", text: "Generation eval: faithfulness, relevancy, LLM-as-judge biases, RAGAS/DeepEval" },
+      { tag: "core", text: "**Online evals, A/B tests & cost/latency evals** (quality per ₹/$ & sec)" },
       { tag: "know", text: "BLEU/ROUGE/METEOR limitations" }
     ],
     merged: "Reproducible eval runner comparing 2+ configs + tiny CI regression gate.",
@@ -462,8 +465,8 @@ export const DAYS: DayDefinition[] = [
     id: "D19", code: "Day 19", phase: "Week 3 · RAG & Agents", title: "Production Agents & Tools",
     bothCore: false, swapTest: false, milestone: "", picksFirst: "Binit",
     defaultContract: "Every tool implements strict Pydantic input, timeout, max_retries & returns structured error text.",
-    binit: [{ tag: "core", text: "Agent loop, ReAct, planning, tool validation, retries, timeouts, **max-step & cost caps**" }],
-    arman: [{ tag: "core", text: "Memory types, reflection, **read-only SQL / text-to-SQL safety**, human approval gates, persistence" }],
+    binit: [{ tag: "core", text: "Agent loop, ReAct, planning, tool validation, retries, timeouts, **max-step & cost caps**" }, { tag: "core", text: "**Idempotent tool calls** (safe retries for writes/actions)" }],
+    arman: [{ tag: "core", text: "Memory types (**short + long-term** across sessions), reflection, **read-only SQL / text-to-SQL safety**, human approval gates, persistence" }],
     merged: "Agent with search, doc reader, read-only SQL query tool, API tool & report output.",
     interviewAngle: "Never give text-to-SQL write permissions; enforce SELECT-only role + row limit + timeout.",
     doneCriteria: ["Agent cleanly stops at max_steps without infinite loop", "SQL tool rejects `DROP`/`DELETE`/`UPDATE`", "Tool errors return helpful retryable messages"],
@@ -480,10 +483,14 @@ export const DAYS: DayDefinition[] = [
     bothCore: false, swapTest: false, milestone: "", picksFirst: "Arman",
     defaultContract: "MCP server exposes 1 typed tool verified via client call + logged trajectory for eval.",
     binit: [
-      { tag: "core", text: "Supervisor/worker, handoffs, shared state + **agent evals** (tool accuracy, trajectory, completion, cost/task)" },
-      { tag: "know", text: "CrewAI / AutoGen comparison" }
+      { tag: "core", text: "Supervisor/worker (**orchestrator-worker parallel**), handoffs, shared state + **agent evals** (tool accuracy, trajectory, completion, cost/task)" },
+      { tag: "know", text: "CrewAI / AutoGen comparison + 2-min aware: **A2A protocol & Computer Use**" }
     ],
-    arman: [{ tag: "core", text: "**MCP server** architecture (host/client/server), tools/resources/prompts, stdio/HTTP transport, auth" }],
+    arman: [
+      { tag: "core", text: "**MCP server** architecture (host/client/server), tools/resources/prompts, stdio/HTTP transport, auth & **MCP server trust** vetting" },
+      { tag: "core", text: "**Queue-based agents** (background workers)" },
+      { tag: "know", text: "2-min aware: **OpenAI Agents SDK** vs LangGraph" }
+    ],
     merged: "Researcher + verifier + writer calling 1 custom MCP tool + **agent eval table**.",
     interviewAngle: "MCP is 'USB-C for agent tools' — mention auth, tool poisoning, and least privilege.",
     doneCriteria: ["MCP client successfully discovers & calls your MCP tool", "10-task agent eval measures completion & avg cost", "Multi-agent handoff trace saved"],
@@ -557,9 +564,13 @@ export const DAYS: DayDefinition[] = [
     defaultContract: "Benchmark records `{engine, model, ttft_ms, itl_ms, tok_per_s, vram_gb, cost_per_1m}`.",
     binit: [
       { tag: "core", text: "Prefill vs decode, KV cache memory math, **TTFT / ITL / tokens-per-sec**" },
+      { tag: "core", text: "**GPU vs API break-even math** (real cost per 1K requests)" },
       { tag: "know", text: "GPTQ/AWQ/GGUF quantization, speculative decoding" }
     ],
-    arman: [{ tag: "core", text: "Batching, prefix/semantic caching, vLLM vs Ollama vs llama.cpp, cost calculator" }],
+    arman: [
+      { tag: "core", text: "Batching, prefix/semantic caching, vLLM vs Ollama vs llama.cpp, cost calculator" },
+      { tag: "core", text: "**Serverless inference** (Modal/RunPod/Together) & **distillation** awareness" }
+    ],
     merged: "Local vs hosted benchmark table added to Capstone README + daily applications.",
     interviewAngle: "Prefill is compute-bound (sets TTFT); decode is memory-bandwidth-bound (sets ITL).",
     doneCriteria: ["TTFT & tokens/sec measured on local vs hosted", "Logged in Job Hub → Capstone Metrics", "3–5 apps sent"],
@@ -592,8 +603,8 @@ export const DAYS: DayDefinition[] = [
     id: "D26", code: "Day 26", phase: "Week 4 · Production & Hiring", title: "AI System Design & Scaling",
     bothCore: false, swapTest: false, milestone: "Daily Apps: 3–5", picksFirst: "Arman",
     defaultContract: "Architecture doc covers traffic estimate, cache hit rate, model routing, failure fallback & SLA.",
-    binit: [{ tag: "core", text: "Horizontal scaling, Redis caching, async queues/workers, load balancing, vector DB sharding" }],
-    arman: [{ tag: "core", text: "Model routing (fast vs reasoning), fallbacks, cost/latency SLAs, **online feedback flywheel**" }],
+    binit: [{ tag: "core", text: "Horizontal scaling, Redis caching, async queues/workers, load balancing, vector DB sharding" }, { tag: "core", text: "**Multi-tenancy** per-tenant token/cost caps + backend metrics & alerts" }],
+    arman: [{ tag: "core", text: "Model routing (fast vs reasoning), fallbacks, cost/latency SLAs, **online feedback flywheel**" }, { tag: "core", text: "**Autoscaling** & **multi-region** failover awareness" }],
     merged: "Full architecture diagram + QPS/cost math + **1 mock system-design interview each**.",
     interviewAngle: "Show you design for failure: provider outage, slow reranker, runaway agent loop, bad cache.",
     doneCriteria: ["Mermaid/PNG diagram committed", "Back-of-envelope QPS & monthly API cost calculated", "3–5 apps sent"],
@@ -609,9 +620,10 @@ export const DAYS: DayDefinition[] = [
     id: "D27", code: "Day 27", phase: "Week 4 · Production & Hiring", title: "Security, Guardrails & Tracing",
     bothCore: false, swapTest: false, milestone: "Red-Team Swap", picksFirst: "Binit",
     defaultContract: "Verify PII redaction runs BEFORE logs/Langfuse traces and before third-party LLM calls.",
-    binit: [{ tag: "core", text: "Direct/indirect prompt injection, data leakage, SSRF/tool misuse, sandboxing, guardrails & PII redaction" }],
+    binit: [{ tag: "core", text: "Direct/indirect prompt injection, data leakage, SSRF/tool misuse, sandboxing, guardrails & PII redaction" }, { tag: "core", text: "**Audit logs** (who/what/when/tool) & **abuse / cost-drain rate limits**" }],
     arman: [
       { tag: "core", text: "Langfuse tracing, token/cost/latency dashboards, alerts, trace → eval export" },
+      { tag: "core", text: "**Data poisoning**, **model versioning**, **canary/shadow rollouts** & **input/output drift monitoring**" },
       { tag: "know", text: "OpenTelemetry basics" }
     ],
     merged: "**Red-team swap:** write 10 attacks against partner's half, patch every break.",

@@ -15,8 +15,8 @@ export const PROJECTS: ProjectDefinition[] = [
       { id: "dg-2", text: "Hybrid BM25 + pgvector HNSW search fused via RRF + cross-encoder reranker" },
       { id: "dg-3", text: "Pre-retrieval tenant_id + RBAC ACL filtering verified with cross-tenant isolation pytest" },
       { id: "dg-4", text: "Grounded SSE streaming answers with validated [doc:page] citations & 'I don't know' fallback" },
-      { id: "dg-5", text: "30+ golden Q&A eval suite (Recall@k, MRR, Faithfulness) + CI regression gate" },
-      { id: "dg-6", text: "PII redaction before logs/LLM + Langfuse tracing + 10-attack red-team report" },
+      { id: "dg-5", text: "50 golden Q&A eval suite (Recall@k, MRR, nDCG, Faithfulness) + CI regression gate" },
+      { id: "dg-6", text: "PII redaction + audit logs + Langfuse tracing + 10-attack red-team report" },
       { id: "dg-7", text: "Public HTTPS deployment, streaming UI, architecture diagram & 2-min demo video" }
     ],
     resumeBullets: [
@@ -101,8 +101,8 @@ export const PROJECTS: ProjectDefinition[] = [
       { id: "rb-1", text: "Expose drop-in OpenAI-compatible `/v1/chat/completions` streaming SSE endpoint" },
       { id: "rb-2", text: "Add complexity router: simple → local Ollama / mini model; complex → frontier/reasoning model" },
       { id: "rb-3", text: "Add Redis exact/semantic cache with safe high cosine threshold (≥0.95) & hit-rate counter" },
-      { id: "rb-4", text: "Implement provider circuit breaker (timeout/5xx → auto-fallback to backup provider)" },
-      { id: "rb-5", text: "Run 50-request benchmark comparing no-cache vs routed+cached (TTFT, tok/s, USD saved)" }
+      { id: "rb-4", text: "Implement provider circuit breaker, idempotency keys & model versioning header" },
+      { id: "rb-5", text: "Run 50-request benchmark comparing no-cache vs routed+cached + GPU vs API break-even cost/1K reqs" }
     ],
     resumeBullets: [
       "Built RouteBench, an OpenAI-compatible FastAPI LLM gateway with complexity-based routing, semantic caching, and provider circuit-breaker fallbacks — cutting simulated API spend by [X]% and cache-hit TTFT to <[Y]ms.",

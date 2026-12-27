@@ -260,6 +260,8 @@ export function App() {
         ev.kind === "slate" ||
         ev.kind === "break" ||
         ev.kind === "swap" ||
+        ev.kind === "pr" ||
+        ev.kind === "nudge" ||
         ev.kind === "milestone" ||
         ev.kind === "test" ||
         ev.kind === "doubt" ||
@@ -390,7 +392,7 @@ export function App() {
     saveSeenEventIds(sessionUser, seenIdsRef.current);
 
     // Pop up at most the 2 newest recent items (prevents popup floods after being offline for days)
-    const highPriorityKinds = new Set(["slate", "break", "swap", "doubt", "proof", "test", "milestone", "verify", "status"]);
+    const highPriorityKinds = new Set(["slate", "break", "swap", "pr", "nudge", "doubt", "proof", "test", "milestone", "verify", "status"]);
     const toPopup = unseenPartner
       .filter((ev) => {
         const ageMs = now - new Date(ev.createdAt).getTime();
@@ -985,6 +987,7 @@ export function App() {
                   onSelectDay={selectDay}
                   onToast={showToast}
                   onEmitLive={emitLive}
+                  onStartCall={(peer, mode) => callCtrlRef.current?.startCall(peer, mode)}
                 />
               )}
               {view === "setup" && (
@@ -1002,6 +1005,8 @@ export function App() {
                   curDay={curDay}
                   onUpdate={updateState}
                   onOpenProof={(dayId, partnerId) => setProofModal({ dayId, partnerId })}
+                  onToast={showToast}
+                  onEmitLive={emitLive}
                 />
               )}
               {view === "doubts" && (
@@ -1137,7 +1142,7 @@ export function App() {
           onClose={() => setSettingsOpen(false)}
           onSaveSettings={async (u) => {
             const nextIdx = u.autoSelectToday ? getAutoDayIndex(u.sprintStartDate) : state.settings.currentDayIndex;
-            updateState((s) => { s.settings = { ...s.settings, ...u, currentDayIndex: nextIdx }; }, false);
+            updateState((s) => { s.settings = { ...s.settings, ...u, currentDayIndex: nextIdx }; }, true);
             if (u.supabaseUrl && u.supabaseAnonKey && u.roomId) {
               const res = await roomRef.current.connect(
                 u.supabaseUrl,

@@ -99,6 +99,7 @@ export function createDefaultState(): SprintState {
       supabaseUrl: ENV_SUPABASE_URL,
       supabaseAnonKey: ENV_SUPABASE_ANON_KEY,
       roomId: ENV_ROOM_ID || "binit-arman-2026",
+      githubRepo: "",
       passwordHashes: { binit: "", arman: "" }
     },
     day0: { binit: {}, arman: {} },
@@ -118,6 +119,7 @@ export function createDefaultState(): SprintState {
     catchUpQueue: [],
     swapRequests: [],
     swappedTopics: {},
+    nudges: [],
     projects: {
       binit: emptyProjMap(),
       arman: emptyProjMap()
@@ -155,6 +157,7 @@ export function mergeWithDefaults(
       supabaseUrl: loaded.settings?.supabaseUrl || ENV_SUPABASE_URL,
       supabaseAnonKey: loaded.settings?.supabaseAnonKey || ENV_SUPABASE_ANON_KEY,
       roomId: loaded.settings?.roomId || ENV_ROOM_ID || "binit-arman-2026",
+      githubRepo: loaded.settings?.githubRepo ?? "",
       passwordHashes: {
         binit: loaded.settings?.passwordHashes?.binit || "",
         arman: loaded.settings?.passwordHashes?.arman || ""
@@ -185,6 +188,7 @@ export function mergeWithDefaults(
     catchUpQueue: Array.isArray(loaded.catchUpQueue) ? loaded.catchUpQueue : [],
     swapRequests: Array.isArray(loaded.swapRequests) ? loaded.swapRequests : [],
     swappedTopics: loaded.swappedTopics && typeof loaded.swappedTopics === "object" ? loaded.swappedTopics : {},
+    nudges: Array.isArray(loaded.nudges) ? loaded.nudges : [],
     projects: {
       binit: { ...base.projects.binit, ...(loaded.projects?.binit || {}) },
       arman: { ...base.projects.arman, ...(loaded.projects?.arman || {}) }
@@ -349,12 +353,14 @@ export class RealtimeRoom {
       catchUpQueue: state.catchUpQueue || [],
       swapRequests: state.swapRequests || [],
       swappedTopics: state.swappedTopics || {},
+      nudges: state.nudges || [],
       projects: state.projects,
       hiringEdge: state.hiringEdge,
       vscodeChecks: state.vscodeChecks,
       settings: {
         sprintStartDate: state.settings.sprintStartDate,
         teachBackTime: state.settings.teachBackTime,
+        githubRepo: state.settings.githubRepo || "",
         passwordHashes: state.settings.passwordHashes
       }
     };

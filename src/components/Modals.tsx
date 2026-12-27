@@ -272,7 +272,7 @@ export function SettingsModal({
 }: {
   state: SprintState;
   onClose: () => void;
-  onSaveSettings: (u: { sprintStartDate: string; autoSelectToday: boolean; teachBackTime: string; soundEnabled: boolean; supabaseUrl: string; supabaseAnonKey: string; roomId: string }) => void;
+  onSaveSettings: (u: { sprintStartDate: string; autoSelectToday: boolean; teachBackTime: string; soundEnabled: boolean; supabaseUrl: string; supabaseAnonKey: string; roomId: string; githubRepo: string }) => void;
   onChangePassword: (newHash: string) => void;
   onDisconnect: () => void;
   onExport: () => void;
@@ -287,12 +287,13 @@ export function SettingsModal({
   const [url, setUrl] = useState(state.settings.supabaseUrl || "");
   const [key, setKey] = useState(state.settings.supabaseAnonKey || "");
   const [room, setRoom] = useState(state.settings.roomId || "binit-arman-2026");
+  const [ghRepo, setGhRepo] = useState(state.settings.githubRepo || "");
   const [newPw, setNewPw] = useState("");
   const [pwMsg, setPwMsg] = useState("");
 
   return (
     <ModalShell title="Schedule, Live Sync & Backup" onClose={onClose}>
-      <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); onSaveSettings({ sprintStartDate: startDate, autoSelectToday: autoToday, teachBackTime: tbTime, soundEnabled: sound, supabaseUrl: url.trim(), supabaseAnonKey: key.trim(), roomId: room.trim() }); }}>
+      <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); onSaveSettings({ sprintStartDate: startDate, autoSelectToday: autoToday, teachBackTime: tbTime, soundEnabled: sound, supabaseUrl: url.trim(), supabaseAnonKey: key.trim(), roomId: room.trim(), githubRepo: ghRepo.trim() }); }}>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label className="block text-xs font-semibold text-[var(--text-muted)] mb-1">Sprint Start Date (P1)</label>
@@ -314,6 +315,7 @@ export function SettingsModal({
         <div><label className="block text-xs font-semibold text-[var(--text-muted)] mb-1">Supabase URL</label><input className="input-ui text-xs" placeholder="https://xyz.supabase.co" value={url} onChange={(e) => setUrl(e.target.value)} /></div>
         <div><label className="block text-xs font-semibold text-[var(--text-muted)] mb-1">Anon Public Key</label><input className="input-ui text-xs" placeholder="eyJhbGciOi..." value={key} onChange={(e) => setKey(e.target.value)} /></div>
         <div><label className="block text-xs font-semibold text-[var(--text-muted)] mb-1">Shared Room ID</label><input className="input-ui font-mono text-xs" value={room} onChange={(e) => setRoom(e.target.value)} /></div>
+        <div><label className="block text-xs font-semibold text-[var(--text-muted)] mb-1">Shared GitHub Repo (for real PR sync)</label><input className="input-ui font-mono text-xs" placeholder="owner/repo (e.g. binit-official/ai-capstone)" value={ghRepo} onChange={(e) => setGhRepo(e.target.value)} /></div>
 
         <div className="flex justify-end gap-2 pt-2">
           <button type="button" onClick={onDisconnect} className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-[var(--surface-2)] border border-[var(--border)] cursor-pointer">Local Only</button>

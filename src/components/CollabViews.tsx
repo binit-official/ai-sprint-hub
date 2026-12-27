@@ -24,6 +24,7 @@ import {
 import { DAYS, PARTNERS, TEACH_BACK_PHASES } from "../data/curriculum";
 import { safeUrl, uid } from "../lib/store";
 import { buildDailyTestBank, computeTestScore, getJumbledQuestions } from "../lib/testBank";
+import { GitHubPRsTab } from "./GitHubPRsTab";
 import type { LiveEvent } from "../lib/presence";
 import type { DayDefinition, PartnerId, SprintState, ViewId } from "../types";
 
@@ -49,13 +50,18 @@ export function WorkView({
   state,
   curDay,
   onUpdate,
-  onOpenProof
+  onOpenProof,
+  onToast,
+  onEmitLive
 }: {
   state: SprintState;
   curDay: DayDefinition;
   onUpdate: (fn: (s: SprintState) => void) => void;
   onOpenProof: (dayId: string, partnerId: PartnerId) => void;
+  onToast: (msg: string) => void;
+  onEmitLive?: (kind: LiveEvent["kind"], title: string, detail: string, targetView?: ViewId, sourceId?: string) => void;
 }) {
+  const [subTab, setSubTab] = useState<"proofs" | "prs">("proofs");
   const [filter, setFilter] = useState<"all" | "binit" | "arman" | "review">("all");
   const active = state.settings.activeUser;
 
@@ -76,18 +82,50 @@ export function WorkView({
     <div className="space-y-4">
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-tight">Share Work — Proof Feed</h1>
-          <p className="text-sm text-[var(--text-muted)]">Nothing counts until there&apos;s proof — and your partner runs it locally and fact-checks 1 claim.</p>
+          <h1 className="text-2xl font-extrabold tracking-tight">
+            {subTab === "prs" ? "GitHub Pull Requests" : "Share Work — Proof Feed"}
+          </h1>
+          <p className="text-sm text-[var(--text-muted)]">
+            {subTab === "prs"
+              ? "Live PRs, reviews, CI checks & merges pulled straight from your real GitHub repository."
+              : "Nothing counts until there's proof — and your partner runs it locally and fact-checks 1 claim."}
+          </p>
         </div>
-        <button
-          onClick={() => onOpenProof(curDay.id, active)}
-          className="btn-brand inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold cursor-pointer"
-        >
-          <Upload className="w-4 h-4" /> Submit Proof ({curDay.code})
-        </button>
+        <div className="flex items-center gap-2 flex-wrap">
+          <div className="inline-flex gap-1 p-1 rounded-xl bg-[var(--surface-2)] border border-[var(--border)]">
+            <button
+              onClick={() => setSubTab("proofs")}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition ${
+                subTab === "proofs" ? "bg-[var(--surface-solid)] text-[var(--text)] shadow" : "text-[var(--text-muted)]"
+              }`}
+            >
+              Proof Feed
+            </button>
+            <button
+              onClick={() => setSubTab("prs")}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition ${
+                subTab === "prs" ? "bg-[var(--surface-solid)] text-[var(--text)] shadow" : "text-[var(--text-muted)]"
+              }`}
+            >
+              GitHub PRs
+            </button>
+          </div>
+          {subTab === "proofs" && (
+            <button
+              onClick={() => onOpenProof(curDay.id, active)}
+              className="btn-brand inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold cursor-pointer"
+            >
+              <Upload className="w-4 h-4" /> Submit Proof ({curDay.code})
+            </button>
+          )}
+        </div>
       </div>
 
-      <div className="inline-flex gap-1 p-1 rounded-xl bg-[var(--surface-2)] border border-[var(--border)]">
+      {subTab === "prs" ? (
+        <GitHubPRsTab state={state} onUpdate={onUpdate} onToast={onToast} onEmitLive={onEmitLive} />
+      ) : (
+        <>
+          <div className="inline-flex gap-1 p-1 rounded-xl bg-[var(--surface-2)] border border-[var(--border)]">
         {([["all", "All"], ["binit", "Binit"], ["arman", "Arman"], ["review", "Needs Review"]] as const).map(([k, lbl]) => (
           <button
             key={k}
@@ -204,6 +242,8 @@ export function WorkView({
             );
           })}
         </div>
+      )}
+        </>
       )}
     </div>
   );

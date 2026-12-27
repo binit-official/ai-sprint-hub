@@ -16,7 +16,9 @@ import {
   Copy,
   Eye,
   EyeOff,
+  Flag,
   Flame,
+  GitBranch,
   HelpCircle,
   Lightbulb,
   Lock,
@@ -48,7 +50,9 @@ import {
   PendingSwapsBanner,
   SwapModal
 } from "./FlowWidgets";
-import type { ChecklistStep, DayDefinition, PartnerId, SprintState, ViewId } from "../types";
+import { NudgeModal, NudgesStrip } from "./NudgeWidgets";
+import { buildPRBranchAndTitle } from "../lib/github";
+import type { ChecklistStep, DayDefinition, PartnerId, PartnerNudge, SprintState, ViewId } from "../types";
 import type { LiveEvent } from "../lib/presence";
 
 interface Props {
@@ -61,6 +65,7 @@ interface Props {
   onSelectDay: (idx: number) => void;
   onToast: (msg: string) => void;
   onEmitLive?: (kind: LiveEvent["kind"], title: string, detail: string, targetView?: ViewId, sourceId?: string) => void;
+  onStartCall?: (peer: PartnerId, mode: "audio" | "video") => void;
 }
 
 export function TodayView({
@@ -72,7 +77,8 @@ export function TodayView({
   onNavigate,
   onSelectDay,
   onToast,
-  onEmitLive
+  onEmitLive,
+  onStartCall
 }: Props) {
   const [hideBothDone, setHideBothDone] = useState(false);
   const [partnerView, setPartnerView] = useState<"both" | PartnerId>("both");
@@ -87,6 +93,14 @@ export function TodayView({
     mode?: "swap" | "takeover" | "give";
     scope?: "selective" | "entire";
   }>({ open: false });
+  const [nudgeTarget, setNudgeTarget] = useState<{
+    dayId: string;
+    itemKey: string;
+    itemType: PartnerNudge["itemType"];
+    checkOwner?: PartnerId;
+    itemTitle: string;
+    to: PartnerId;
+  } | null>(null);
 
   const ds = state.days[dayDef.id];
   const playbook = PLAYBOOKS[dayDef.id];
@@ -452,6 +466,24 @@ export function TodayView({
                     )}
                   </span>
                   <div className="flex items-center gap-1 flex-wrap">
+                    {!isOwner && !checked && (
+                      <button
+                        onClick={() =>
+                          setNudgeTarget({
+                            dayId: dayDef.id,
+                            itemKey: tid,
+                            itemType: "topic",
+                            checkOwner: tp.checkOwner,
+                            itemTitle: tp.text,
+                            to: pid
+                          })
+                        }
+                        className="inline-flex items-center gap-0.5 px-1.5 py-1 rounded-md text-[10px] font-bold cursor-pointer border border-amber-500/35 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20 transition"
+                        title={`Point out this unfinished topic to ${PARTNERS[pid].name}`}
+                      >
+                        <Flag className="w-2.5 h-2.5" /> Flag
+                      </button>
+                    )}
                     <button
                       onClick={() => setSwapModalCtx({ open: true, topicKey: tid, owner: pid })}
                       className="inline-flex items-center gap-0.5 px-1.5 py-1 rounded-md text-[10px] font-bold cursor-pointer border border-[var(--border)] bg-[var(--bg-elev)] text-[var(--text-muted)] hover:text-[var(--arman)] hover:border-[var(--arman-border)] transition"
@@ -792,6 +824,16 @@ export function TodayView({
                   Setup Lab
                 </button>
                 <button
+                  onClick={() => {
+                    const prInfo = buildPRBranchAndTitle(dayDef.id, dayDef.title, active);
+                    copyText(`git checkout -b ${prInfo.branch}\n# PR Title: ${prInfo.title}`, "Branch & PR title copied!");
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[var(--surface-2)] border border-[var(--border)] hover:bg-[var(--surface-hover)] cursor-pointer"
+                  title="Copy git branch command + matching PR title for real GitHub auto-linking"
+                >
+                  <GitBranch className="w-3 h-3" /> PR Title
+                </button>
+                <button
                   onClick={() => copyText(playbook.commands.join("\n"), "Notes copied!")}
                   className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[var(--surface-2)] border border-[var(--border)] hover:bg-[var(--surface-hover)] cursor-pointer"
                 >
@@ -942,6 +984,16 @@ export function TodayView({
           onEmitLive={onEmitLive}
         />
 
+        <NudgesStrip
+          state={state}
+          curDayId={dayDef.id}
+          onUpdate={onUpdate}
+          onToast={onToast}
+          onEmitLive={onEmitLive}
+          onOpenDoubt={onOpenDoubt}
+          onStartCall={onStartCall}
+        />
+
         <CatchUpStrip
           state={state}
           curDayDef={dayDef}
@@ -1050,6 +1102,26 @@ export function TodayView({
                     {aOn ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Circle className="w-3.5 h-3.5 opacity-60" />}
                     Arman
                   </button>
+                  {((active === "binit" && !aOn) || (active === "arman" && !bOn)) && (
+                    <button
+                      onClick={() => {
+                        const targetPartner: PartnerId = active === "binit" ? "arman" : "binit";
+                        setNudgeTarget({
+                          dayId: dayDef.id,
+                          itemKey: st.id,
+                          itemType: "program",
+                          checkOwner: targetPartner,
+                          itemTitle: st.title,
+                          to: targetPartner
+                        });
+                      }}
+                      className="p-1.5 rounded-lg border border-amber-500/35 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20 cursor-pointer transition"
+                      title={`Flag this missed program to ${PARTNERS[active === "binit" ? "arman" : "binit"].name}`}
+                      aria-label="Flag missed program"
+                    >
+                      <Flag className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
               </div>
             );
@@ -1244,6 +1316,18 @@ export function TodayView({
           defaultMode={swapModalCtx.mode}
           defaultScope={swapModalCtx.scope}
           onClose={() => setSwapModalCtx({ open: false })}
+          onUpdate={onUpdate}
+          onToast={onToast}
+          onEmitLive={onEmitLive}
+        />
+      )}
+
+      {/* Partner Nudge / Callout Modal */}
+      {nudgeTarget && (
+        <NudgeModal
+          state={state}
+          target={nudgeTarget}
+          onClose={() => setNudgeTarget(null)}
           onUpdate={onUpdate}
           onToast={onToast}
           onEmitLive={onEmitLive}
