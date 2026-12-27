@@ -437,15 +437,15 @@ export function PetsView({
             {(["squirrel", "mouse"] as const).map((sp) => {
               const def = PET_SPECIES_MAP[sp];
               return (
-                <div key={sp} className="rounded-xl p-3 bg-[var(--surface-2)] border border-[var(--border-strong)] flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="text-3xl">{def.icon}</div>
+                <div key={sp} className="rounded-xl p-3 bg-[var(--surface-2)] border border-[var(--border-strong)] flex flex-col gap-2.5">
+                  <div className="flex items-start gap-3 min-w-0">
+                    <div className="text-3xl shrink-0">{def.icon}</div>
                     <div className="min-w-0">
                       <div className="text-sm font-extrabold">{def.name}</div>
-                      <div className="text-[11px] text-[var(--text-muted)] truncate">{def.tagline}</div>
+                      <div className="text-[11px] text-[var(--text-muted)] leading-snug">{def.tagline}</div>
                     </div>
                   </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="flex items-center justify-end gap-1.5">
                     <button
                       onClick={() => setPreviewSpecies(previewSpecies === sp ? null : sp)}
                       className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-[var(--surface-solid)] border border-[var(--border)] cursor-pointer"
@@ -552,7 +552,8 @@ export function PetsView({
               ) : (
                 <button
                   onClick={() => buyPet(previewSpecies)}
-                  className="px-3 py-1 rounded-lg text-xs font-extrabold bg-emerald-500 text-slate-950 cursor-pointer"
+                  disabled={bankBal < PET_SPECIES_MAP[previewSpecies].price}
+                  className="px-3 py-1 rounded-lg text-xs font-extrabold bg-emerald-500 text-slate-950 disabled:opacity-40 cursor-pointer"
                 >
                   Buy {formatINR(PET_SPECIES_MAP[previewSpecies].price)}
                 </button>

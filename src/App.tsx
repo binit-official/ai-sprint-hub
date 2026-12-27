@@ -1221,17 +1221,23 @@ export function App() {
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
-              <select
-                className="bg-transparent text-xs sm:text-[13px] font-bold outline-none px-1 max-w-[185px] sm:max-w-[260px] cursor-pointer"
-                value={state.settings.currentDayIndex}
-                onChange={(e) => selectDay(Number(e.target.value))}
-              >
-                {DAYS.map((d, idx) => (
-                  <option key={d.id} value={idx} className="bg-[var(--surface-solid)] text-[var(--text)]">
-                    {d.code} · {formatShortDate(state.settings.sprintStartDate, idx)} — {d.title}
-                  </option>
-                ))}
-              </select>
+              <div className="relative flex items-center max-w-[170px] sm:max-w-[245px] min-w-0 px-1.5 py-1 rounded-lg hover:bg-[var(--surface-hover)] cursor-pointer">
+                <span className="truncate whitespace-nowrap text-xs sm:text-[13px] font-bold pointer-events-none block">
+                  {curDay.code} · {formatShortDate(state.settings.sprintStartDate, state.settings.currentDayIndex)} — {curDay.title}
+                </span>
+                <select
+                  aria-label="Select sprint day"
+                  className="opacity-0 absolute inset-0 w-full h-full cursor-pointer"
+                  value={state.settings.currentDayIndex}
+                  onChange={(e) => selectDay(Number(e.target.value))}
+                >
+                  {DAYS.map((d, idx) => (
+                    <option key={d.id} value={idx} className="bg-[var(--surface-solid)] text-[var(--text)]">
+                      {d.code} · {formatShortDate(state.settings.sprintStartDate, idx)} — {d.title}
+                    </option>
+                  ))}
+                </select>
+              </div>
               <button
                 onClick={() => selectDay(state.settings.currentDayIndex + 1)}
                 className="p-1.5 rounded-lg hover:bg-[var(--surface-hover)] cursor-pointer"
