@@ -2,6 +2,7 @@ import { createClient, type RealtimeChannel, type SupabaseClient } from "@supaba
 import { PROJECTS } from "../data/projects";
 import { DAYS, READINESS_ITEMS } from "../data/curriculum";
 import { DEFAULT_START_DATE, getAutoDayIndex } from "./dates";
+import { createDefaultBankState } from "./bank";
 import type { DayDefinition, DayState, QuizQuestion, SprintState } from "../types";
 
 export const STORAGE_KEY = "ai_sprint_hub_pro_v7";
@@ -123,6 +124,7 @@ export function createDefaultState(): SprintState {
     quickChat: [],
     quickChatSeenAt: {},
     studyLogs: [],
+    bank: createDefaultBankState(),
     projects: {
       binit: emptyProjMap(),
       arman: emptyProjMap()
@@ -197,6 +199,14 @@ export function mergeWithDefaults(
     quickChat: Array.isArray(loaded.quickChat) ? loaded.quickChat : [],
     quickChatSeenAt: loaded.quickChatSeenAt && typeof loaded.quickChatSeenAt === "object" ? loaded.quickChatSeenAt : {},
     studyLogs: Array.isArray(loaded.studyLogs) ? loaded.studyLogs : [],
+    bank: loaded.bank && loaded.bank.accounts ? {
+      accounts: {
+        binit: { ...createDefaultBankState().accounts.binit, ...(loaded.bank.accounts.binit || {}) },
+        arman: { ...createDefaultBankState().accounts.arman, ...(loaded.bank.accounts.arman || {}) }
+      },
+      transactions: Array.isArray(loaded.bank.transactions) ? loaded.bank.transactions : [],
+      loans: Array.isArray(loaded.bank.loans) ? loaded.bank.loans : []
+    } : createDefaultBankState(),
     projects: {
       binit: { ...base.projects.binit, ...(loaded.projects?.binit || {}) },
       arman: { ...base.projects.arman, ...(loaded.projects?.arman || {}) }
@@ -368,6 +378,7 @@ export class RealtimeRoom {
       quickChat: state.quickChat || [],
       quickChatSeenAt: state.quickChatSeenAt || {},
       studyLogs: state.studyLogs || [],
+      bank: state.bank || createDefaultBankState(),
       projects: state.projects,
       hiringEdge: state.hiringEdge,
       vscodeChecks: state.vscodeChecks,

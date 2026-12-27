@@ -22,6 +22,59 @@ export interface StudyLogEntry {
   startedAt: string;
   endedAt: string;
 }
+
+export type BankTxKind =
+  | "credit"
+  | "debit"
+  | "atm_withdraw"
+  | "atm_deposit"
+  | "gift_in"
+  | "gift_out"
+  | "loan_in"
+  | "loan_out"
+  | "repay_in"
+  | "repay_out";
+
+export interface BankTransaction {
+  id: string;
+  user: PartnerId;
+  kind: BankTxKind;
+  amount: number;
+  balanceAfter: number;
+  walletAfter: number;
+  title: string;
+  ref: string;
+  sourceKey?: string;
+  createdAt: string;
+}
+
+export interface LoanAgreement {
+  id: string;
+  lender: PartnerId;
+  borrower: PartnerId;
+  principal: number;
+  repaid: number;
+  reason: string;
+  dueLabel?: string;
+  status: "pending" | "active" | "repaid" | "declined" | "cancelled";
+  createdAt: string;
+  resolvedAt?: string;
+}
+
+export interface PartnerBankAccount {
+  accountNo: string;
+  ifsc: string;
+  bankBalance: number;
+  walletCash: number;
+  totalEarned: number;
+  totalSpent: number;
+}
+
+export interface SprintBankState {
+  accounts: Record<PartnerId, PartnerBankAccount>;
+  transactions: BankTransaction[];
+  loans: LoanAgreement[];
+}
 export type ProjectStatus = "planned" | "building" | "live" | "resume";
 export type ProjectKind = "project" | "agent";
 
@@ -409,6 +462,7 @@ export interface SprintState {
   quickChat?: QuickChatMessage[];
   quickChatSeenAt?: Partial<Record<PartnerId, string>>;
   studyLogs?: StudyLogEntry[];
+  bank?: SprintBankState;
   projects: Record<PartnerId, Record<string, ProjectUserState>>;
   hiringEdge: Record<PartnerId, Record<string, boolean>>;
   vscodeChecks: Record<PartnerId, Record<string, boolean>>;

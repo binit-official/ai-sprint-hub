@@ -33,7 +33,7 @@ import {
   uid
 } from "./lib/store";
 import { buildSprintICS, daysUntilDate, formatShortDate, getAutoDayIndex } from "./lib/dates";
-import type { ActivityLogEntry, PartnerId, QuickChatMessage, SprintState, StudyCategory, StudyLogEntry, SyncStatus, ViewId } from "./types";
+import type { ActivityLogEntry, BankTxKind, PartnerId, QuickChatMessage, SprintState, StudyCategory, StudyLogEntry, SyncStatus, ViewId } from "./types";
 import { LoginScreen } from "./components/LoginScreen";
 import { TodayView } from "./components/TodayView";
 import { SlateView } from "./components/SlateView";
@@ -54,6 +54,20 @@ import {
   TimerHeaderPill,
   type ActiveTimerState
 } from "./components/FocusLabView";
+import {
+  BankBalanceHeaderPill,
+  BankSmsStack,
+  buildBankSmsText,
+  type BankSmsAlert
+} from "./components/BankView";
+import {
+  createDefaultBankState,
+  getStreakMultiplier,
+  isIncomingTx,
+  PAY_RATES,
+  playBankChime,
+  pushBankTx
+} from "./lib/bank";
 import { WebRTCCallController, type CallSnapshot } from "./lib/webrtc";
 import { loadGitHubToken, pollGitHubPRChanges } from "./lib/github";
 import {
@@ -189,6 +203,8 @@ export function App() {
 
   // Persistent Focus Timer (survives page navigation & tab reloads!)
   const [activeTimer, setActiveTimer] = useState<ActiveTimerState | null>(() => (sessionUser ? loadActiveTimer(sessionUser) : null));
+  const [focusSubTab, setFocusSubTab] = useState<{ tab: "timer" | "bank"; nonce: number }>({ tab: "timer", nonce: 0 });
+  const [bankSmsAlerts, setBankSmsAlerts] = useState<BankSmsAlert[]>([]);
   const [timerNow, setTimerNow] = useState(() => Date.now());
   const elapsedSec = computeElapsedSec(activeTimer, timerNow);
 
@@ -375,6 +391,46 @@ export function App() {
     showLivePopup(ev);
   }, [sessionUser, showLivePopup]);
 
+  const pushBankSms = useCallback((kind: BankTxKind, amount: number, title: string, ref: string, bal: number, wallet?: number) => {
+    const accNo = (state.bank?.accounts?.[sessionUser || "binit"]?.accountNo) || (sessionUser === "arman" ? "7392" : "4821");
+    const inc = isIncomingTx(kind) || kind === "atm_deposit";
+    const id = uid("sms");
+    setBankSmsAlerts((prev) => [
+      { id, incoming: inc, text: buildBankSmsText(accNo, kind, amount, title, bal, wallet), ref, createdAt: new Date().toISOString() },
+      ...prev
+    ].slice(0, 2));
+    playBankChime(soundEnabledRef.current, inc);
+    window.setTimeout(() => {
+      setBankSmsAlerts((prev) => prev.filter((x) => x.id !== id));
+    }, 6500);
+  }, [sessionUser, state.bank?.accounts]);
+
+  const currentStreakRef = useRef(0);
+  const curDayRef = useRef("P1");
+
+  const awardBankCredit = useCallback((user: PartnerId, baseAmount: number, title: string, sourceKey?: string, applyMult = true) => {
+    let created: { ref: string; amount: number; bal: number } | null = null;
+    const mult = applyMult ? getStreakMultiplier(currentStreakRef.current) : 1;
+    const finalAmt = Math.round(baseAmount * mult);
+    if (finalAmt <= 0) return;
+
+    updateState((s) => {
+      const tx = pushBankTx(s, {
+        user,
+        kind: "credit",
+        amount: finalAmt,
+        title: mult > 1 ? `${title} (${mult}× streak)` : title,
+        sourceKey
+      });
+      if (tx) created = { ref: tx.ref, amount: tx.amount, bal: tx.balanceAfter };
+    });
+
+    if (created && user === sessionUser) {
+      const c = created as { ref: string; amount: number; bal: number };
+      pushBankSms("credit", c.amount, title, c.ref, c.bal);
+    }
+  }, [updateState, sessionUser, pushBankSms]);
+
   const emitLive = useCallback((
     kind: LiveEvent["kind"],
     title: string,
@@ -437,7 +493,30 @@ export function App() {
       // Keep ephemeral casual status changes in the sender's own bell too
       setEphemeralEvents((prev) => [ev, ...prev].slice(0, 30));
     }
-  }, [sessionUser, updateState]);
+
+    // 3) Automatic ₹ INR Sprint Bank Paychecks (idempotent per day/action!)
+    const dayBucket = curDayRef.current;
+    if (kind === "topic") {
+      awardBankCredit(sessionUser, PAY_RATES.topicDone, `Topic Covered (${dayBucket})`, `topic_${dayBucket}_${detail.slice(0, 40)}`);
+    } else if (kind === "program") {
+      awardBankCredit(sessionUser, PAY_RATES.programDone, `Program Completed (${dayBucket})`, `prog_${dayBucket}_${detail.slice(0, 40)}`);
+    } else if (kind === "milestone") {
+      awardBankCredit(sessionUser, 1000, `All Programs Bonus (${dayBucket})`, `mile_${dayBucket}`);
+    } else if (kind === "verify" && title.includes("Understood")) {
+      const teacher: PartnerId = sessionUser === "binit" ? "arman" : "binit";
+      awardBankCredit(teacher, PAY_RATES.topicVerified, `Verified by ${PARTNERS[sessionUser].name} (${dayBucket})`);
+    } else if (kind === "proof") {
+      awardBankCredit(sessionUser, PAY_RATES.proofSubmitted, `Proof & Bug Log (${dayBucket})`, `proof_${dayBucket}`);
+    } else if (kind === "test") {
+      const pctMatch = /(\d+)%/.exec(detail);
+      const pctVal = pctMatch ? Number(pctMatch[1]) : 50;
+      const taker: PartnerId = title.includes("Arman") ? "arman" : "binit";
+      if (pctVal >= 80) awardBankCredit(taker, PAY_RATES.testPass80, `Daily Test Ace ${pctVal}% (${dayBucket})`, `test_${dayBucket}_${taker}`);
+      else if (pctVal >= 50) awardBankCredit(taker, PAY_RATES.testPass50, `Daily Test Pass ${pctVal}% (${dayBucket})`, `test_${dayBucket}_${taker}`);
+    } else if (kind === "pr" && title.includes("Merged")) {
+      awardBankCredit(sessionUser, PAY_RATES.prMerged, `PR Merged on GitHub`, sourceId || `pr_merge_${Date.now()}`);
+    }
+  }, [sessionUser, updateState, awardBankCredit]);
 
   const combinedActivity = useMemo(
     () => buildCombinedActivity(state, ephemeralEvents, clearedAt),
@@ -580,6 +659,22 @@ export function App() {
   }, [state.settings.teachBackTime]);
 
   const curDay = DAYS[Math.max(0, Math.min(DAYS.length - 1, state.settings.currentDayIndex))];
+  curDayRef.current = curDay.code;
+
+  // Live streak for ₹ INR multiplier
+  const currentStreak = useMemo(() => {
+    const breakDayIds = new Set((state.breaks || []).map((b) => b.dayId));
+    let st = 0;
+    const idx = Math.max(0, Math.min(DAYS.length - 1, state.settings.currentDayIndex));
+    for (let i = idx; i >= 0; i--) {
+      const d = state.days[DAYS[i].id];
+      const done = DAILY_STEPS.every((s) => d.checklist.binit[s.id] || d.checklist.arman[s.id]);
+      if (done || breakDayIds.has(DAYS[i].id)) st++;
+      else if (i < idx) break;
+    }
+    return st;
+  }, [state.breaks, state.days, state.settings.currentDayIndex]);
+  currentStreakRef.current = currentStreak;
 
   const stats = useMemo(() => {
     const total = DAYS.length * DAILY_STEPS.length;
@@ -841,8 +936,12 @@ export function App() {
     setActiveTimer(null);
     const mins = Math.round(totalSec / 60);
     emitLive("status", `✅ ${PARTNERS[sessionUser].name} logged ${mins}m (${activeTimer.category})`, entry.note, "focus");
+    if (mins >= 5) {
+      const studyPay = mins * PAY_RATES.studyPerMin + (activeTimer.mode === "pomodoro" && activeTimer.targetMin >= 50 && mins >= 45 ? PAY_RATES.pomodoro50Bonus : 0);
+      awardBankCredit(sessionUser, studyPay, `Deep Work (${mins}m · ${activeTimer.category})`, `study_${entry.id}`);
+    }
     showToast(`Saved ${mins}m study session!`);
-  }, [sessionUser, activeTimer, updateState, emitLive, showToast]);
+  }, [sessionUser, activeTimer, updateState, emitLive, awardBankCredit, showToast]);
 
   const handleDiscardTimer = useCallback(() => {
     if (!sessionUser) return;
@@ -1126,10 +1225,20 @@ export function App() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <BankBalanceHeaderPill
+              balance={state.bank?.accounts?.[active]?.bankBalance ?? createDefaultBankState().accounts[active].bankBalance}
+              onOpenBank={() => {
+                setFocusSubTab((p) => ({ tab: "bank", nonce: p.nonce + 1 }));
+                setView("focus");
+              }}
+            />
             <TimerHeaderPill
               timer={activeTimer}
               elapsedSec={elapsedSec}
-              onOpenFocus={() => setView("focus")}
+              onOpenFocus={() => {
+                setFocusSubTab((p) => ({ tab: "timer", nonce: p.nonce + 1 }));
+                setView("focus");
+              }}
               onTogglePause={handleTogglePauseTimer}
               onStopAndSave={handleStopAndSaveTimer}
             />
@@ -1230,6 +1339,9 @@ export function App() {
                 <FocusLabView
                   state={state}
                   curDayId={curDay.id}
+                  initialSubTab={focusSubTab.tab}
+                  subTabNonce={focusSubTab.nonce}
+                  streakDays={currentStreak}
                   timer={activeTimer}
                   elapsedSec={elapsedSec}
                   onStartTimer={handleStartTimer}
@@ -1239,6 +1351,8 @@ export function App() {
                   onUpdateTimerMeta={handleUpdateTimerMeta}
                   onUpdate={updateState}
                   onToast={showToast}
+                  onEmitLive={emitLive}
+                  onBankSms={pushBankSms}
                 />
               )}
               {view === "setup" && (
@@ -1474,6 +1588,12 @@ export function App() {
           }}
         />
       )}
+
+      {/* Realistic Bank SMS Credit / Debit Alerts */}
+      <BankSmsStack
+        alerts={bankSmsAlerts}
+        onDismiss={(id) => setBankSmsAlerts((prev) => prev.filter((x) => x.id !== id))}
+      />
 
       {/* Live Partner Activity Popups */}
       <LivePopupStack

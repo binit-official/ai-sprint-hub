@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import {
   Bar,
@@ -22,7 +22,9 @@ import {
 } from "lucide-react";
 import { DAYS, PARTNERS } from "../data/curriculum";
 import { uid } from "../lib/store";
-import type { PartnerId, SprintState, StudyCategory, StudyLogEntry } from "../types";
+import { BankView } from "./BankView";
+import type { LiveEvent } from "../lib/presence";
+import type { BankTxKind, PartnerId, SprintState, StudyCategory, StudyLogEntry, ViewId } from "../types";
 
 export const STUDY_CATEGORIES: StudyCategory[] = [
   "Concepts",
@@ -165,6 +167,9 @@ export function TimerHeaderPill({
 export function FocusLabView({
   state,
   curDayId,
+  initialSubTab = "timer",
+  subTabNonce = 0,
+  streakDays,
   timer,
   elapsedSec,
   onStartTimer,
@@ -173,10 +178,15 @@ export function FocusLabView({
   onDiscardTimer,
   onUpdateTimerMeta,
   onUpdate,
-  onToast
+  onToast,
+  onEmitLive,
+  onBankSms
 }: {
   state: SprintState;
   curDayId: string;
+  initialSubTab?: "timer" | "bank";
+  subTabNonce?: number;
+  streakDays: number;
   timer: ActiveTimerState | null;
   elapsedSec: number;
   onStartTimer: (cfg: { mode: "stopwatch" | "pomodoro"; targetMin: number; dayId: string; category: StudyCategory; note: string }) => void;
@@ -186,9 +196,16 @@ export function FocusLabView({
   onUpdateTimerMeta: (patch: Partial<Pick<ActiveTimerState, "dayId" | "category" | "note">>) => void;
   onUpdate: (fn: (s: SprintState) => void) => void;
   onToast: (msg: string) => void;
+  onEmitLive?: (kind: LiveEvent["kind"], title: string, detail: string, targetView?: ViewId, sourceId?: string) => void;
+  onBankSms: (kind: BankTxKind, amount: number, title: string, ref: string, bal: number, wallet?: number) => void;
 }) {
   const active: PartnerId = state.settings.activeUser;
   const partner: PartnerId = active === "binit" ? "arman" : "binit";
+  const [subTab, setSubTab] = useState<"timer" | "bank">(initialSubTab);
+
+  useEffect(() => {
+    if (subTabNonce > 0) setSubTab(initialSubTab);
+  }, [initialSubTab, subTabNonce]);
 
   // Pre-start controls
   const [setupMode, setSetupMode] = useState<"stopwatch" | "pomodoro">("pomodoro");
@@ -313,27 +330,59 @@ export function FocusLabView({
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div>
           <h1 className="text-2xl font-extrabold tracking-tight flex items-center gap-2">
-            <Timer className="w-6 h-6 text-sky-400" /> Focus Lab — Study Time Logs
+            <Timer className="w-6 h-6 text-sky-400" /> {subTab === "bank" ? "Sprint Bank (₹ INR)" : "Focus Lab — Study Time Logs"}
           </h1>
           <p className="text-sm text-[var(--text-muted)]">
-            Track real deep work with labels, Pomodoro presets, and Binit × Arman analytics. Timer keeps running across pages &amp; refreshes!
+            {subTab === "bank"
+              ? "Real rupee banking for your sprint — earn from deep work, withdraw via ATM, send UPI gifts & mutual loans."
+              : "Track real deep work with labels, Pomodoro presets, and Binit × Arman analytics. Timer keeps running across pages!"}
           </p>
         </div>
-        <button
-          onClick={() => setShowManual((v) => !v)}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-[var(--surface-2)] hover:bg-[var(--surface-hover)] border border-[var(--border-strong)] cursor-pointer"
-        >
-          <Plus className="w-3.5 h-3.5" /> {showManual ? "Hide Manual Form" : "Log Past Session"}
-        </button>
+        <div className="flex items-center gap-2 flex-wrap">
+          <div className="inline-flex gap-1 p-1 rounded-xl bg-[var(--surface-2)] border border-[var(--border)]">
+            <button
+              onClick={() => setSubTab("timer")}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition ${subTab === "timer" ? "bg-[var(--surface-solid)] text-[var(--text)] shadow" : "text-[var(--text-muted)]"}`}
+            >
+              ⏱️ Timer &amp; Logs
+            </button>
+            <button
+              onClick={() => setSubTab("bank")}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition ${subTab === "bank" ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/35" : "text-[var(--text-muted)]"}`}
+            >
+              ₹ Sprint Bank
+            </button>
+          </div>
+          {subTab === "timer" && (
+            <button
+              onClick={() => setShowManual((v) => !v)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-[var(--surface-2)] hover:bg-[var(--surface-hover)] border border-[var(--border-strong)] cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" /> {showManual ? "Hide Manual Form" : "Log Past Session"}
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Upcoming Phase Roadmap Hint */}
       <div className="flex items-center gap-2 flex-wrap text-[11px] font-semibold">
-        <span className="px-2.5 py-1 rounded-full bg-sky-500/15 border border-sky-500/35 text-sky-300">Phase 1: Study Timer &amp; Logs (Live)</span>
-        <span className="px-2.5 py-1 rounded-full bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text-faint)]">Phase 2: ₹ INR Sprint Bank &amp; ATM</span>
+        <span className="px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300">Phase 1: Timer &amp; Logs (Live)</span>
+        <span className="px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300">Phase 2: ₹ INR Sprint Bank &amp; ATM (Live)</span>
         <span className="px-2.5 py-1 rounded-full bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text-faint)]">Phase 3: Titles &amp; Badges</span>
         <span className="px-2.5 py-1 rounded-full bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text-faint)]">Phase 4: 3D Living Pets &amp; Shop</span>
       </div>
+
+      {subTab === "bank" ? (
+        <BankView
+          state={state}
+          streakDays={streakDays}
+          onUpdate={onUpdate}
+          onToast={onToast}
+          onEmitLive={onEmitLive}
+          onBankSms={onBankSms}
+        />
+      ) : (
+        <>
 
       {/* Manual Log Inline Form */}
       {showManual && (
@@ -679,6 +728,8 @@ export function FocusLabView({
           </div>
         )}
       </section>
+        </>
+      )}
     </div>
   );
 }
