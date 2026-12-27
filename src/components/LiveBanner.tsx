@@ -7,6 +7,7 @@ import type { PartnerId } from "../types";
 
 const VIEW_LABELS: Record<string, string> = {
   today: "Today",
+  focus: "Focus Lab",
   slate: "Shared Slate",
   setup: "VS Code Setup",
   projects: "Projects",

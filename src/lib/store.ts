@@ -122,6 +122,7 @@ export function createDefaultState(): SprintState {
     nudges: [],
     quickChat: [],
     quickChatSeenAt: {},
+    studyLogs: [],
     projects: {
       binit: emptyProjMap(),
       arman: emptyProjMap()
@@ -195,6 +196,7 @@ export function mergeWithDefaults(
     nudges: Array.isArray(loaded.nudges) ? loaded.nudges : [],
     quickChat: Array.isArray(loaded.quickChat) ? loaded.quickChat : [],
     quickChatSeenAt: loaded.quickChatSeenAt && typeof loaded.quickChatSeenAt === "object" ? loaded.quickChatSeenAt : {},
+    studyLogs: Array.isArray(loaded.studyLogs) ? loaded.studyLogs : [],
     projects: {
       binit: { ...base.projects.binit, ...(loaded.projects?.binit || {}) },
       arman: { ...base.projects.arman, ...(loaded.projects?.arman || {}) }
@@ -365,6 +367,7 @@ export class RealtimeRoom {
       nudges: state.nudges || [],
       quickChat: state.quickChat || [],
       quickChatSeenAt: state.quickChatSeenAt || {},
+      studyLogs: state.studyLogs || [],
       projects: state.projects,
       hiringEdge: state.hiringEdge,
       vscodeChecks: state.vscodeChecks,

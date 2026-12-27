@@ -1,5 +1,27 @@
 export type PartnerId = "binit" | "arman";
-export type ViewId = "today" | "slate" | "setup" | "projects" | "work" | "doubts" | "teachback" | "roadmap" | "stories" | "jobs";
+export type ViewId = "today" | "focus" | "slate" | "setup" | "projects" | "work" | "doubts" | "teachback" | "roadmap" | "stories" | "jobs";
+
+export type StudyCategory =
+  | "Concepts"
+  | "Coding"
+  | "RAG / Agents"
+  | "Debugging"
+  | "Teach-Back"
+  | "Interview Prep"
+  | "Projects"
+  | "DSA / SQL";
+
+export interface StudyLogEntry {
+  id: string;
+  user: PartnerId;
+  dayId: string;
+  category: StudyCategory;
+  note: string;
+  mode: "stopwatch" | "pomodoro" | "manual";
+  durationSec: number;
+  startedAt: string;
+  endedAt: string;
+}
 export type ProjectStatus = "planned" | "building" | "live" | "resume";
 export type ProjectKind = "project" | "agent";
 
@@ -386,6 +408,7 @@ export interface SprintState {
   nudges?: PartnerNudge[];
   quickChat?: QuickChatMessage[];
   quickChatSeenAt?: Partial<Record<PartnerId, string>>;
+  studyLogs?: StudyLogEntry[];
   projects: Record<PartnerId, Record<string, ProjectUserState>>;
   hiringEdge: Record<PartnerId, Record<string, boolean>>;
   vscodeChecks: Record<PartnerId, Record<string, boolean>>;

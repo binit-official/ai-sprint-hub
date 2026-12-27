@@ -16,6 +16,7 @@ import {
 import { DAYS, PARTNERS } from "../data/curriculum";
 import {
   fetchGitHubPRs,
+  loadCachedPRs,
   loadGitHubToken,
   loadPRStateSnapshot,
   normalizeRepoSlug,
@@ -56,9 +57,10 @@ export function GitHubPRsTab({
   const [repoInput, setRepoInput] = useState(savedRepo);
   const [tokenInput, setTokenInput] = useState(() => loadGitHubToken());
   const [showSetup, setShowSetup] = useState(!savedRepo);
-  const [prs, setPrs] = useState<GitHubPR[]>([]);
+  const [prs, setPrs] = useState<GitHubPR[]>(() => (savedRepo ? loadCachedPRs(savedRepo)?.prs || [] : []));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [infoMsg, setInfoMsg] = useState<string | null>(null);
   const [filter, setFilter] = useState<"all" | "open" | "approved" | "changes" | "merged">("all");
   const [lastSynced, setLastSynced] = useState<string | null>(null);
 
@@ -66,19 +68,21 @@ export function GitHubPRsTab({
     if (savedRepo && !repoInput) setRepoInput(savedRepo);
   }, [savedRepo, repoInput]);
 
-  const loadPRs = useCallback(async (repoToUse: string, tokenToUse: string, notifyChanges = false) => {
+  const loadPRs = useCallback(async (repoToUse: string, tokenToUse: string, notifyChanges = false, forceNetwork = false) => {
     if (!repoToUse.trim()) return;
     setLoading(true);
     setError(null);
-    const res = await fetchGitHubPRs(repoToUse, tokenToUse);
+    setInfoMsg(null);
+    const res = await fetchGitHubPRs(repoToUse, tokenToUse, { forceNetwork });
     setLoading(false);
     if (!res.ok) {
       setError(res.error || "Failed to fetch GitHub PRs.");
       return;
     }
+    if (res.info) setInfoMsg(res.info);
     setPrs(res.prs);
     onPRsLoaded?.(res.prs);
-    setLastSynced(new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }));
+    setLastSynced(new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) + (res.fromCache ? " (cached)" : ""));
 
     // Detect real PR transitions (including brand-new opened PRs!) and alert cleanly
     const prevSnap = loadPRStateSnapshot();
@@ -209,7 +213,7 @@ export function GitHubPRsTab({
           {lastSynced && <span className="text-[11px] font-mono text-[var(--text-faint)]">Synced {lastSynced}</span>}
           {savedRepo && (
             <button
-              onClick={() => loadPRs(savedRepo, loadGitHubToken(), true)}
+              onClick={() => loadPRs(savedRepo, loadGitHubToken(), true, true)}
               disabled={loading}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-[var(--surface-2)] hover:bg-[var(--surface-hover)] border border-[var(--border-strong)] cursor-pointer disabled:opacity-50"
             >
@@ -271,6 +275,12 @@ export function GitHubPRsTab({
             </div>
           </div>
         </form>
+      )}
+
+      {infoMsg && (
+        <div className="rounded-xl px-4 py-2.5 text-xs border" style={{ background: "var(--amber-soft)", borderColor: "rgba(251,191,36,0.4)", color: "var(--amber)" }}>
+          {infoMsg}
+        </div>
       )}
 
       {error && (

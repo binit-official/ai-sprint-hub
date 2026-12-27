@@ -18,6 +18,7 @@ import {
   Rocket,
   Settings,
   Sun,
+  Timer,
   Upload,
   X
 } from "lucide-react";
@@ -32,7 +33,7 @@ import {
   uid
 } from "./lib/store";
 import { buildSprintICS, daysUntilDate, formatShortDate, getAutoDayIndex } from "./lib/dates";
-import type { ActivityLogEntry, PartnerId, QuickChatMessage, SprintState, SyncStatus, ViewId } from "./types";
+import type { ActivityLogEntry, PartnerId, QuickChatMessage, SprintState, StudyCategory, StudyLogEntry, SyncStatus, ViewId } from "./types";
 import { LoginScreen } from "./components/LoginScreen";
 import { TodayView } from "./components/TodayView";
 import { SlateView } from "./components/SlateView";
@@ -45,6 +46,14 @@ import { AppModal, DoubtModal, MetricModal, ProofModal, SettingsModal } from "./
 import { ActivityBellButton, LivePopupStack, MyStatusSelector, PartnerPresencePill } from "./components/LiveBanner";
 import { CallHeaderButtons, CallOverlay } from "./components/CallOverlay";
 import { QuickChatWidget } from "./components/QuickChatWidget";
+import {
+  computeElapsedSec,
+  FocusLabView,
+  loadActiveTimer,
+  saveActiveTimer,
+  TimerHeaderPill,
+  type ActiveTimerState
+} from "./components/FocusLabView";
 import { WebRTCCallController, type CallSnapshot } from "./lib/webrtc";
 import { loadGitHubToken, pollGitHubPRChanges } from "./lib/github";
 import {
@@ -90,6 +99,15 @@ function mergeQuickChat(prev?: QuickChatMessage[], remote?: QuickChatMessage[]):
   return Array.from(map.values())
     .sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())
     .slice(-100);
+}
+
+function mergeStudyLogs(prev?: StudyLogEntry[], remote?: StudyLogEntry[]): StudyLogEntry[] {
+  const map = new globalThis.Map<string, StudyLogEntry>();
+  for (const l of prev || []) if (l?.id) map.set(l.id, l);
+  for (const l of remote || []) if (l?.id) map.set(l.id, l);
+  return Array.from(map.values())
+    .sort((a, b) => new Date(b.endedAt).getTime() - new Date(a.endedAt).getTime())
+    .slice(0, 300);
 }
 
 function buildCombinedActivity(
@@ -168,6 +186,23 @@ export function App() {
   const [chatOpen, setChatOpen] = useState(false);
   const chatOpenRef = useRef(false);
   chatOpenRef.current = chatOpen;
+
+  // Persistent Focus Timer (survives page navigation & tab reloads!)
+  const [activeTimer, setActiveTimer] = useState<ActiveTimerState | null>(() => (sessionUser ? loadActiveTimer(sessionUser) : null));
+  const [timerNow, setTimerNow] = useState(() => Date.now());
+  const elapsedSec = computeElapsedSec(activeTimer, timerNow);
+
+  useEffect(() => {
+    if (!sessionUser) { setActiveTimer(null); return; }
+    setActiveTimer(loadActiveTimer(sessionUser));
+  }, [sessionUser]);
+
+  useEffect(() => {
+    if (!activeTimer?.running) return;
+    setTimerNow(Date.now());
+    const id = window.setInterval(() => setTimerNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [activeTimer?.running]);
   const [lastSeenAt, setLastSeenAt] = useState<string>(() => (sessionUser ? loadLastSeenActivityAt(sessionUser) : ""));
   const [clearedAt, setClearedAt] = useState<string>(() => (sessionUser ? loadClearedActivityAt(sessionUser) : ""));
   const seenIdsRef = useRef<Set<string>>(sessionUser ? loadSeenEventIds(sessionUser) : new Set());
@@ -480,6 +515,7 @@ export function App() {
               ...remote,
               activityLog: mergeActivityLogs(prev.activityLog, remote.activityLog),
               quickChat: mergeQuickChat(prev.quickChat, remote.quickChat),
+              studyLogs: mergeStudyLogs(prev.studyLogs, remote.studyLogs),
               quickChatSeenAt: {
                 ...(prev.quickChatSeenAt || {}),
                 ...(remote.quickChatSeenAt || {})
@@ -682,7 +718,7 @@ export function App() {
     const repo = state.settings.githubRepo?.trim();
     if (!sessionUser || !repo) return;
     const token = loadGitHubToken();
-    const intervalMs = token ? 60_000 : 120_000; // 1 req/tick: safe on GitHub's free quota
+    const intervalMs = token ? 90_000 : 300_000; // ETag 304 + 5m unauth interval => never hits 60/hr limit!
 
     const runPoll = async (force = false) => {
       if (document.hidden && !force) return;
@@ -744,8 +780,106 @@ export function App() {
     return () => document.removeEventListener("visibilitychange", onVis);
   }, [sessionUser]);
 
+  const handleStartTimer = useCallback((cfg: { mode: "stopwatch" | "pomodoro"; targetMin: number; dayId: string; category: StudyCategory; note: string }) => {
+    if (!sessionUser) return;
+    const now = Date.now();
+    const next: ActiveTimerState = {
+      running: true,
+      mode: cfg.mode,
+      targetMin: cfg.targetMin,
+      accumulatedSec: 0,
+      segmentStartedAt: now,
+      firstStartedAt: new Date(now).toISOString(),
+      dayId: cfg.dayId,
+      category: cfg.category,
+      note: cfg.note
+    };
+    saveActiveTimer(sessionUser, next);
+    setActiveTimer(next);
+    setTimerNow(now);
+    setMyStatus("studying");
+    emitLive("status", `⏱️ ${PARTNERS[sessionUser].name} started studying (${cfg.category})`, cfg.note.trim() || `${cfg.mode === "pomodoro" ? `${cfg.targetMin}m Deep Work` : "Focus Stopwatch"}`, "focus");
+    showToast(`Timer started — ${cfg.category}!`);
+  }, [sessionUser, emitLive, showToast]);
+
+  const handleTogglePauseTimer = useCallback(() => {
+    if (!sessionUser || !activeTimer) return;
+    const now = Date.now();
+    const next: ActiveTimerState = activeTimer.running
+      ? { ...activeTimer, running: false, accumulatedSec: computeElapsedSec(activeTimer, now), segmentStartedAt: null }
+      : { ...activeTimer, running: true, segmentStartedAt: now };
+    saveActiveTimer(sessionUser, next);
+    setActiveTimer(next);
+    setTimerNow(now);
+  }, [sessionUser, activeTimer]);
+
+  const handleStopAndSaveTimer = useCallback(() => {
+    if (!sessionUser || !activeTimer) return;
+    const totalSec = computeElapsedSec(activeTimer, Date.now());
+    if (totalSec < 60) {
+      saveActiveTimer(sessionUser, null);
+      setActiveTimer(null);
+      showToast("Session under 1 min wasn't saved (anti-spam).");
+      return;
+    }
+    const entry: StudyLogEntry = {
+      id: uid("slg"),
+      user: sessionUser,
+      dayId: activeTimer.dayId,
+      category: activeTimer.category,
+      note: activeTimer.note.trim() || `${activeTimer.category} focus session`,
+      mode: activeTimer.mode,
+      durationSec: totalSec,
+      startedAt: activeTimer.firstStartedAt,
+      endedAt: new Date().toISOString()
+    };
+    updateState((s) => {
+      if (!Array.isArray(s.studyLogs)) s.studyLogs = [];
+      s.studyLogs.unshift(entry);
+    });
+    saveActiveTimer(sessionUser, null);
+    setActiveTimer(null);
+    const mins = Math.round(totalSec / 60);
+    emitLive("status", `✅ ${PARTNERS[sessionUser].name} logged ${mins}m (${activeTimer.category})`, entry.note, "focus");
+    showToast(`Saved ${mins}m study session!`);
+  }, [sessionUser, activeTimer, updateState, emitLive, showToast]);
+
+  const handleDiscardTimer = useCallback(() => {
+    if (!sessionUser) return;
+    saveActiveTimer(sessionUser, null);
+    setActiveTimer(null);
+    showToast("Timer discarded.");
+  }, [sessionUser, showToast]);
+
+  const handleUpdateTimerMeta = useCallback((patch: Partial<Pick<ActiveTimerState, "dayId" | "category" | "note">>) => {
+    if (!sessionUser || !activeTimer) return;
+    const next = { ...activeTimer, ...patch };
+    saveActiveTimer(sessionUser, next);
+    setActiveTimer(next);
+  }, [sessionUser, activeTimer]);
+
+  // Notify once when a Pomodoro countdown reaches 00:00
+  useEffect(() => {
+    if (!activeTimer?.running || activeTimer.mode !== "pomodoro") return;
+    if (elapsedSec >= activeTimer.targetMin * 60) {
+      playNotifyChime(soundEnabledRef.current);
+      if (sessionUser) {
+        showDesktopPopup({
+          id: `pomo_${Date.now()}`,
+          from: sessionUser,
+          kind: "status",
+          title: `⏱️ ${activeTimer.targetMin}m Deep Work Done!`,
+          detail: `Click Stop & Save to log your ${activeTimer.category} session.`,
+          createdAt: new Date().toISOString()
+        });
+      }
+      handleStopAndSaveTimer();
+    }
+  }, [activeTimer, elapsedSec, sessionUser, handleStopAndSaveTimer]);
+
   const navItems: { id: ViewId; label: string; icon: React.ReactNode; badge?: string | number; warn?: boolean }[] = [
     { id: "today", label: "Today", icon: <Calendar className="w-4 h-4" />, badge: curDay.code.replace("Day ", "D") },
+    { id: "focus", label: "Focus Lab", icon: <Timer className="w-4 h-4" />, badge: activeTimer?.running ? "LIVE" : undefined, warn: Boolean(activeTimer?.running) },
     { id: "setup", label: "VS Code & Jupyter", icon: <Laptop className="w-4 h-4" />, badge: "16" },
     { id: "slate", label: "Shared Slate", icon: <MessageSquareText className="w-4 h-4" />, badge: state.slate.messages.length, warn: state.slate.messages.some((m) => m.pinned && m.tag === "blocker") },
     { id: "projects", label: "Projects & Agents", icon: <Rocket className="w-4 h-4" />, badge: 6 },
@@ -992,6 +1126,13 @@ export function App() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <TimerHeaderPill
+              timer={activeTimer}
+              elapsedSec={elapsedSec}
+              onOpenFocus={() => setView("focus")}
+              onTogglePause={handleTogglePauseTimer}
+              onStopAndSave={handleStopAndSaveTimer}
+            />
             <PartnerPresencePill
               partnerId={active === "binit" ? "arman" : "binit"}
               presence={othersPresence[active === "binit" ? "arman" : "binit"]}
@@ -1083,6 +1224,21 @@ export function App() {
                   onToast={showToast}
                   onEmitLive={emitLive}
                   onStartCall={(peer, mode) => callCtrlRef.current?.startCall(peer, mode)}
+                />
+              )}
+              {view === "focus" && (
+                <FocusLabView
+                  state={state}
+                  curDayId={curDay.id}
+                  timer={activeTimer}
+                  elapsedSec={elapsedSec}
+                  onStartTimer={handleStartTimer}
+                  onTogglePause={handleTogglePauseTimer}
+                  onStopAndSave={handleStopAndSaveTimer}
+                  onDiscardTimer={handleDiscardTimer}
+                  onUpdateTimerMeta={handleUpdateTimerMeta}
+                  onUpdate={updateState}
+                  onToast={showToast}
                 />
               )}
               {view === "setup" && (
