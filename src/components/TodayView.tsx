@@ -132,6 +132,16 @@ export function TodayView({
   const completedChecks = bDoneCount + aDoneCount + mChecked + dChecked;
   const overallDayPct = totalChecks > 0 ? Math.round((completedChecks / totalChecks) * 100) : 0;
 
+  const conceptsOnly = allPrograms.length === 0 && totalTestQs === 0 && mSteps.length === 0;
+  const bTopicDone = dayDef.binit.filter((_, i) => ds.taskChecks.binit[`topic_${i}`]).length;
+  const aTopicDone = dayDef.arman.filter((_, i) => ds.taskChecks.arman[`topic_${i}`]).length;
+  const bTopicPct = dayDef.binit.length ? Math.round((bTopicDone / dayDef.binit.length) * 100) : 0;
+  const aTopicPct = dayDef.arman.length ? Math.round((aTopicDone / dayDef.arman.length) * 100) : 0;
+  const topicsTeamPct =
+    dayDef.binit.length + dayDef.arman.length > 0
+      ? Math.round(((bTopicDone + aTopicDone) / (dayDef.binit.length + dayDef.arman.length)) * 100)
+      : 0;
+
   // Re-teach alerts from earlier days
   const alerts: { day: DayDefinition; partner: PartnerId }[] = [];
   DAYS.forEach((d, idx) => {
@@ -674,17 +684,25 @@ export function TodayView({
           <div className="space-y-2.5">
             <div className="flex items-center gap-2 flex-wrap">
               <span className="inline-flex items-center gap-1.5 text-[11px] font-bold font-mono px-2.5 py-1 rounded-full bg-[var(--surface-2)] border border-[var(--border-strong)] text-[var(--text)]">
-                <Calendar className="w-3 h-3 text-[var(--binit)]" /> {fullDate} · {curIdx + 1}/33
+                <Calendar className="w-3 h-3 text-[var(--binit)]" /> {fullDate} · {curIdx + 1}/{DAYS.length}
               </span>
               <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text-muted)]">
                 {dayDef.phase}
               </span>
-              <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-full" style={{ background: "var(--green-soft)", color: "var(--green)" }}>
-                <Users className="w-3 h-3" /> Both Build Every Program
-              </span>
-              <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-full" style={{ background: "var(--arman-soft)", color: "var(--arman)" }}>
-                <Shuffle className="w-3 h-3" /> Same Test · Jumbled ({totalTestQs} Qs)
-              </span>
+              {conceptsOnly ? (
+                <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-full" style={{ background: "var(--amber-soft)", color: "var(--amber)" }}>
+                  <BookOpen className="w-3 h-3" /> Concepts Only · No Quiz / Exercises / Programs
+                </span>
+              ) : (
+                <>
+                  <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-full" style={{ background: "var(--green-soft)", color: "var(--green)" }}>
+                    <Users className="w-3 h-3" /> Both Build Every Program
+                  </span>
+                  <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-full" style={{ background: "var(--arman-soft)", color: "var(--arman)" }}>
+                    <Shuffle className="w-3 h-3" /> Same Test · Jumbled ({totalTestQs} Qs)
+                  </span>
+                </>
+              )}
               {dayDef.swapTest && (
                 <span className="text-[11px] font-semibold px-2.5 py-1 rounded-full" style={{ background: "var(--amber-soft)", color: "var(--amber)" }}>
                   ⚡ Swap Test (45m)
@@ -711,12 +729,14 @@ export function TodayView({
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
-            <button
-              onClick={() => onNavigate("teachback")}
-              className="btn-brand inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold cursor-pointer"
-            >
-              <Shuffle className="w-4 h-4" /> Take Daily Test ({totalTestQs} Qs)
-            </button>
+            {!conceptsOnly && (
+              <button
+                onClick={() => onNavigate("teachback")}
+                className="btn-brand inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold cursor-pointer"
+              >
+                <Shuffle className="w-4 h-4" /> Take Daily Test ({totalTestQs} Qs)
+              </button>
+            )}
             <button
               onClick={() => onOpenProof(dayDef.id, active)}
               className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl text-sm font-semibold bg-[var(--surface-2)] hover:bg-[var(--surface-hover)] border border-[var(--border-strong)] cursor-pointer transition"
@@ -736,31 +756,37 @@ export function TodayView({
         <div className="pt-3 border-t border-[var(--border)] grid grid-cols-1 md:grid-cols-3 gap-4 items-center">
           <div>
             <div className="flex justify-between text-xs font-bold mb-1" style={{ color: "var(--binit)" }}>
-              <span>Binit — All Programs</span>
-              <span className="font-mono">{bDoneCount}/{allPrograms.length} ({bProgPct}%)</span>
+              <span>{conceptsOnly ? "Binit — Concepts" : "Binit — All Programs"}</span>
+              <span className="font-mono">
+                {conceptsOnly ? `${bTopicDone}/${dayDef.binit.length} (${bTopicPct}%)` : `${bDoneCount}/${allPrograms.length} (${bProgPct}%)`}
+              </span>
             </div>
             <div className="h-2 rounded-full bg-[var(--surface-2)] overflow-hidden">
-              <div className="h-full rounded-full transition-all duration-300" style={{ width: `${bProgPct}%`, background: "var(--binit)" }} />
+              <div className="h-full rounded-full transition-all duration-300" style={{ width: `${conceptsOnly ? bTopicPct : bProgPct}%`, background: "var(--binit)" }} />
             </div>
           </div>
           <div>
             <div className="flex justify-between text-xs font-bold mb-1" style={{ color: "var(--arman)" }}>
-              <span>Arman — All Programs</span>
-              <span className="font-mono">{aDoneCount}/{allPrograms.length} ({aProgPct}%)</span>
+              <span>{conceptsOnly ? "Arman — Concepts" : "Arman — All Programs"}</span>
+              <span className="font-mono">
+                {conceptsOnly ? `${aTopicDone}/${dayDef.arman.length} (${aTopicPct}%)` : `${aDoneCount}/${allPrograms.length} (${aProgPct}%)`}
+              </span>
             </div>
             <div className="h-2 rounded-full bg-[var(--surface-2)] overflow-hidden">
-              <div className="h-full rounded-full transition-all duration-300" style={{ width: `${aProgPct}%`, background: "var(--arman)" }} />
+              <div className="h-full rounded-full transition-all duration-300" style={{ width: `${conceptsOnly ? aTopicPct : aProgPct}%`, background: "var(--arman)" }} />
             </div>
           </div>
           <div className="flex items-center justify-between md:justify-end gap-3">
-            <span className="text-xs text-[var(--text-muted)] font-semibold">Team Total: <span className="font-mono text-[var(--text)]">{overallDayPct}%</span></span>
-            <button
-              onClick={() => setHideBothDone((v) => !v)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--surface-2)] hover:bg-[var(--surface-hover)] border border-[var(--border-strong)] cursor-pointer"
-            >
-              {hideBothDone ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
-              {hideBothDone ? "Show All" : "Hide Done"}
-            </button>
+            <span className="text-xs text-[var(--text-muted)] font-semibold">Team Total: <span className="font-mono text-[var(--text)]">{conceptsOnly ? topicsTeamPct : overallDayPct}%</span></span>
+            {!conceptsOnly && (
+              <button
+                onClick={() => setHideBothDone((v) => !v)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--surface-2)] hover:bg-[var(--surface-hover)] border border-[var(--border-strong)] cursor-pointer"
+              >
+                {hideBothDone ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                {hideBothDone ? "Show All" : "Hide Done"}
+              </button>
+            )}
           </div>
         </div>
       </motion.section>
@@ -806,7 +832,8 @@ export function TodayView({
         </section>
       )}
 
-      {/* VS Code + Jupyter Visual Workflow Box + Contract */}
+      {/* VS Code + Jupyter Visual Workflow Box + Contract (hidden on Concepts-Only day) */}
+      {!conceptsOnly && (
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         {playbook && (
           <section className="glass-card p-5 space-y-2.5">
@@ -889,6 +916,7 @@ export function TodayView({
           />
         </section>
       </div>
+      )}
 
       {/* 1. SEPARATED BINIT & ARMAN TOPICS (NO repeated programs!) */}
       <div className="space-y-3 pt-1">
@@ -1010,6 +1038,7 @@ export function TodayView({
       </div>
 
       {/* 2. DEDICATED SHARED SPACE — PROGRAMS & PRACTICE (LISTED ONCE FOR BOTH!) */}
+      {!conceptsOnly && (
       <section className="glass-card p-5 space-y-3" style={{ borderTop: "3px solid var(--green)" }}>
         <div className="flex items-start justify-between gap-3 flex-wrap">
           <div>
@@ -1128,9 +1157,11 @@ export function TodayView({
           })}
         </div>
       </section>
+      )}
 
-      {/* Merge Checklist + Done Criteria */}
+      {/* Merge Checklist + Done Criteria (or compact Docs/Job card on Concepts-Only day) */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        {!conceptsOnly && (
         <section className="glass-card p-5 lg:col-span-2 space-y-3">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <div>
@@ -1188,8 +1219,9 @@ export function TodayView({
             </div>
           </div>
         </section>
+        )}
 
-        <section className="glass-card p-5 space-y-4">
+        <section className={`glass-card p-5 space-y-4 ${conceptsOnly ? "lg:col-span-3" : ""}`}>
           <div>
             <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[var(--text-faint)] mb-1.5">
               <BookOpen className="w-3.5 h-3.5 text-[var(--binit)]" /> Official Docs to Verify
@@ -1203,9 +1235,11 @@ export function TodayView({
             <p className="text-[13px] leading-snug">{dayDef.jobAction}</p>
           </div>
           <div className="pt-3 border-t border-[var(--border)] space-y-2">
-            <button onClick={() => onNavigate("teachback")} className="w-full py-2.5 rounded-xl text-xs font-semibold btn-brand cursor-pointer">
-              Take Jumbled Daily Test ({totalTestQs} Qs) →
-            </button>
+            {!conceptsOnly && (
+              <button onClick={() => onNavigate("teachback")} className="w-full py-2.5 rounded-xl text-xs font-semibold btn-brand cursor-pointer">
+                Take Jumbled Daily Test ({totalTestQs} Qs) →
+              </button>
+            )}
             <button onClick={() => onOpenDoubt(dayDef.id)} className="w-full py-2 rounded-xl text-xs font-semibold bg-[var(--surface-2)] hover:bg-[var(--surface-hover)] border border-[var(--border-strong)] cursor-pointer">
               Stuck 15m? Raise a Doubt
             </button>

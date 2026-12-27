@@ -1,6 +1,6 @@
 import { DAYS } from "../data/curriculum";
 
-export const DEFAULT_START_DATE = "2026-12-25"; // Starts tomorrow (Fri, Dec 25, 2026)
+export const DEFAULT_START_DATE = "2026-12-28"; // Merged P1-P3 starts Mon, Dec 28, 2026 (31 days total)
 
 function parseISODate(iso: string): Date {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || DEFAULT_START_DATE);
@@ -64,7 +64,7 @@ export function daysUntilDate(startDateISO: string, targetIndex: number): number
   return Math.ceil((target.getTime() - today.getTime()) / 86400000);
 }
 
-/** Generate an importable .ics calendar for Google/Apple/Outlook with all 33 days + nightly Teach-Backs */
+/** Generate an importable .ics calendar for Google/Apple/Outlook with all sprint days + nightly Teach-Backs */
 export function buildSprintICS(startDateISO: string, teachBackTime: string): string {
   const [hh, mm] = (teachBackTime || "21:00").split(":").map((x) => Number(x) || 0);
   const pad = (n: number) => String(n).padStart(2, "0");
@@ -75,7 +75,7 @@ export function buildSprintICS(startDateISO: string, teachBackTime: string): str
   const lines: string[] = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
-    "PRODID:-//AI Sprint Hub//Binit x Arman 33 Days//EN",
+    "PRODID:-//AI Sprint Hub//Binit x Arman 31 Days//EN",
     "CALSCALE:GREGORIAN",
     "METHOD:PUBLISH",
     "X-WR-CALNAME:AI Engineer Sprint (Binit × Arman)"

@@ -31,75 +31,27 @@ export const DAY0_CHECKLIST = [
 ];
 
 export const DAYS: DayDefinition[] = [
-  // ================= PREP: P1–P3 (Fri Dec 25 – Sun Dec 27, 2026) =================
+  // ================= MERGED PREP DAY: P1–P3 (Mon, Dec 28, 2026 — CONCEPTS ONLY) =================
   {
-    id: "P1", code: "P1", phase: "Prep · Python From Zero", title: "Basics, Conditionals & Loops",
-    bothCore: true, swapTest: false, milestone: "Python Ramp", picksFirst: "Both",
-    defaultContract: "Each script runs via `python <file>.py` with input validation (no crash on bad menu choice).",
+    id: "P1", code: "P1–P3", phase: "Prep · Python Foundations", title: "Python Concepts (Merged Days 1–3 · Concepts Only)",
+    bothCore: true, swapTest: false, milestone: "Concepts Only", picksFirst: "Both",
+    defaultContract: "Concepts-only day — read, understand & explain every Python concept aloud. No quiz, drills, or programs today!",
     binit: [
       { tag: "core", text: "Variables, types (int/float/str/bool), input/output, if/elif/else, for/while loops" },
-      { tag: "core", text: "Build: CLI calculator with looping menu & divide-by-zero handling" }
+      { tag: "core", text: "Lists, tuples, sets, dicts, comprehensions, function args & return values" },
+      { tag: "core", text: "File I/O (`with open`), CSV/JSON read-write, try/except, basic type hints" }
     ],
     arman: [
       { tag: "core", text: "Strings, slicing, f-strings, conditionals, while/for loops" },
-      { tag: "core", text: "Build: number guessing game + 5-question terminal quiz scorer" }
-    ],
-    merged: "Combined CLI starter toolkit in `prep-01/` — swap files and explain every single line aloud.",
-    interviewAngle: "Be able to trace loops, mutability, and truthy/falsy conditions without guessing.",
-    doneCriteria: ["Both scripts run without crashing on invalid input", "Zero copy-paste — every line typed & explained", "PR opened & reviewed by partner"],
-    docsRef: "Official Python Tutorial §3–4 (control flow & strings)",
-    jobAction: "Finish Day 0 setup so Python, Git, and VS Code work on both laptops.",
-    starterQuiz: [
-      { question: "Why does `input()` return a string and what breaks if you forget `int()` or `float()`?", answerNote: "String concatenation or TypeError during arithmetic/comparisons." },
-      { question: "When would you choose a `while` loop over a `for` loop?", answerNote: "`while` when stopping depends on a dynamic condition (menu loop); `for` when iterating over a known sequence/range." },
-      { question: "What is the difference between `=` and `==` in Python?", answerNote: "`=` assigns a variable; `==` compares equality." }
-    ]
-  },
-  {
-    id: "P2", code: "P2", phase: "Prep · Python From Zero", title: "Collections & Functions",
-    bothCore: true, swapTest: false, milestone: "Python Ramp", picksFirst: "Both",
-    defaultContract: "Every feature is a reusable function taking data in and returning updated data.",
-    binit: [
-      { tag: "core", text: "Lists, tuples, sets, dicts, comprehensions, function args & return values" },
-      { tag: "core", text: "Build: CLI expense tracker (add, list, delete, category totals)" }
-    ],
-    arman: [
       { tag: "core", text: "Nested dicts/lists, string parsing, reusable functions, local vs global scope" },
-      { tag: "core", text: "Build: CLI contact book (add, search, update, delete)" }
+      { tag: "core", text: "Classes (`__init__`, `self`, methods), modules/imports, simple `assert` checks" }
     ],
-    merged: "Combined personal dashboard CLI + 10 beginner Python drills solved together.",
-    interviewAngle: "Know O(1) dict/set lookup vs O(n) list scan — comes up constantly in interviews.",
-    doneCriteria: ["No global mutable state bugs across functions", "10 basic list/dict drills solved without peeking", "Partner runs your CLI locally"],
-    docsRef: "Official Python Tutorial §4.7–5 (functions & data structures)",
-    jobAction: "Create a clean GitHub profile README if you don't have one yet.",
-    starterQuiz: [
-      { question: "Why is checking `x in my_set` much faster than `x in my_list` for 1M items?", answerNote: "Sets use hashing for O(1) average lookup; lists scan sequentially O(n)." },
-      { question: "Why should functions `return` values instead of only calling `print()`?", answerNote: "Returned values can be reused, chained, and tested with pytest." },
-      { question: "When should you use a tuple instead of a list?", answerNote: "When data shouldn't mutate (fixed records, dict keys because tuples are hashable)." }
-    ]
-  },
-  {
-    id: "P3", code: "P3", phase: "Prep · Python From Zero", title: "Files, Errors & Intro OOP",
-    bothCore: true, swapTest: false, milestone: "Python Ramp Done", picksFirst: "Both",
-    defaultContract: "Persist records to `data.json` with `try/except FileNotFoundError` and type hints on class methods.",
-    binit: [
-      { tag: "core", text: "File I/O (`with open`), CSV/JSON read-write, try/except, basic type hints" },
-      { tag: "core", text: "Build: student marks analyzer reading CSV & writing JSON summary" }
-    ],
-    arman: [
-      { tag: "core", text: "Classes (`__init__`, `self`, methods), modules/imports, simple `assert` checks" },
-      { tag: "core", text: "Build: `TaskManager` class with add/complete/list/save methods" }
-    ],
-    merged: "JSON-persisted task/marks CLI using a class + clean `README.md`.",
-    interviewAngle: "Explain why JSON + explicit exception handling prevent silent corruption in pipelines.",
-    doneCriteria: ["Data survives exiting and restarting the CLI", "Missing JSON file handled gracefully without traceback", "Basic type hints added to all methods"],
-    docsRef: "Python docs: `json`, `csv`, `pathlib`, Classes §9",
-    jobAction: "Write down 5 target AI Engineer / GenAI Intern job descriptions to reverse-engineer skills.",
-    starterQuiz: [
-      { question: "Why use `with open(...)` instead of calling `open()` and `close()` manually?", answerNote: "Context manager guarantees the file closes even if an exception occurs." },
-      { question: "Why is a bare `except:` considered bad practice?", answerNote: "It swallows KeyboardInterrupt, typos, and unexpected bugs silently." },
-      { question: "What does `self` refer to inside a Python class method?", answerNote: "The specific instance on which the method was called." }
-    ]
+    merged: "Explain all 6 Python concept blocks to each other tonight — zero coding exercises or quiz today!",
+    interviewAngle: "Focus on core intuition: mutability, O(1) dict/set lookup vs O(n) list scan, JSON/exception safety, and `self` in classes.",
+    doneCriteria: ["All Binit & Arman concepts read and understood", "Explained aloud to partner tonight (Teach-Back)", "Ready to start Day 1 on Tue, Dec 29!"],
+    docsRef: "Official Python Tutorial §3–5 & §9 (`json`, `csv`, `pathlib`, classes)",
+    jobAction: "Finish Day 0 setup (VS Code + Jupyter kernel) so Day 1 starts smoothly tomorrow.",
+    starterQuiz: []
   },
 
   // ================= WEEK 1: FOUNDATIONS (Dec 28 – Jan 3) =================

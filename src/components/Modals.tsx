@@ -345,7 +345,7 @@ export function SettingsModal({
       <hr className="border-[var(--border)] my-4" />
       <h4 className="font-bold text-xs uppercase tracking-wider text-[var(--text-faint)] mb-2">Calendar &amp; Backup</h4>
       <div className="flex flex-wrap gap-2">
-        <button onClick={onExportICS} className="px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer" style={{ background: "var(--binit-soft)", color: "var(--binit)", border: "1px solid var(--binit-border)" }}>Export 33-Day Calendar (.ics)</button>
+        <button onClick={onExportICS} className="px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer" style={{ background: "var(--binit-soft)", color: "var(--binit)", border: "1px solid var(--binit-border)" }}>Export 31-Day Calendar (.ics)</button>
         <button onClick={onExport} className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--surface-2)] border border-[var(--border)] cursor-pointer hover:bg-[var(--surface-hover)]">Export JSON</button>
         <label className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--surface-2)] border border-[var(--border)] cursor-pointer hover:bg-[var(--surface-hover)]">
           Import JSON

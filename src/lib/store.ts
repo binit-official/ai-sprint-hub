@@ -143,7 +143,9 @@ export function mergeWithDefaults(
 ): SprintState {
   const base = createDefaultState();
   if (!loaded || typeof loaded !== "object") return base;
-  const startDate = loaded.settings?.sprintStartDate || base.settings.sprintStartDate;
+  const rawStartDate = loaded.settings?.sprintStartDate || base.settings.sprintStartDate;
+  // One-time schedule shift: old Dec 25 start (33 days) -> new Dec 28 start (31 days, merged P1-P3 concepts day)
+  const startDate = rawStartDate === "2026-12-25" ? DEFAULT_START_DATE : rawStartDate;
   const autoSelect = loaded.settings?.autoSelectToday ?? true;
   const hasExplicitDay = typeof loaded.settings?.currentDayIndex === "number";
 
@@ -240,9 +242,12 @@ export function mergeWithDefaults(
         quiz: {
           ...em.quiz,
           ...(ex.quiz || {}),
-          questions: Array.isArray(ex.quiz?.questions) && ex.quiz.questions.length > 0
-            ? ex.quiz.questions
-            : em.quiz.questions
+          questions:
+            d.starterQuiz.length === 0 && d.id === "P1"
+              ? []
+              : Array.isArray(ex.quiz?.questions) && ex.quiz.questions.length > 0
+                ? ex.quiz.questions
+                : em.quiz.questions
         },
         notes: { ...em.notes, ...(ex.notes || {}) },
         swapTest: { ...em.swapTest, ...(ex.swapTest || {}) }

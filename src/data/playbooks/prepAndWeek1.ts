@@ -2,121 +2,13 @@ import type { DayPlaybook } from "../../types";
 
 export const PREP_AND_WEEK1_PLAYBOOKS: Record<string, DayPlaybook> = {
   P1: {
-    folder: "prep-01/",
-    commands: [
-      "mkdir prep-01 && cd prep-01",
-      "python --version   # Confirm Python 3.11+",
-      "python binit/calculator.py",
-      "python arman/guessing_game.py"
-    ],
-    binitSteps: [
-      { id: "p1-b1", tag: "core", estMin: 20, title: "Practice variables & data types", detail: "Create `basics.py`: declare int, float, str, bool. Print `type(x)` for each. Convert `'42'` → `int('42')` and `'3.14'` → `float('3.14')`." },
-      { id: "p1-b2", tag: "core", estMin: 20, title: "Practice input/output & arithmetic", detail: "Ask user name + 2 numbers with `input()`, convert to `float`, print sum, diff, product, division, floor div (`//`), modulo (`%`), power (`**`)." },
-      { id: "p1-b3", tag: "core", estMin: 25, title: "Practice if / elif / else & comparisons", detail: "Write an age-category checker (<13 child, 13–19 teen, 20–59 adult, 60+ senior) using `and`, `or`, `not`." },
-      { id: "p1-b4", tag: "core", estMin: 25, title: "Practice for & while loops", detail: "Print multiplication table (1–10) with `for i in range(1, 11)`. Then print countdown 10→1 with `while`. Test `break` and `continue`." },
-      { id: "p1-b5", tag: "core", estMin: 45, title: "Build CLI Calculator (`binit/calculator.py`)", detail: "Looping menu: `1) Add 2) Sub 3) Mul 4) Div 5) Quit`. Catch `b == 0` with friendly message. Catch invalid menu choice without crashing." },
-      { id: "p1-b6", tag: "core", estMin: 15, title: "Break it on purpose & fix it", detail: "Type `'abc'` instead of a number and notice `ValueError`. Add a quick check using `.replace('.','',1).isdigit()` or note how `try/except` fixes it on P3." }
-    ],
-    armanSteps: [
-      { id: "p1-a1", tag: "core", estMin: 20, title: "Practice strings & indexing", detail: "Create `strings.py`: try `s[0]`, `s[-1]`, `s[1:4]`, `s[::-1]` (reverse). Print `.upper()`, `.lower()`, `.strip()`, `.split()`, `.replace()`." },
-      { id: "p1-a2", tag: "core", estMin: 20, title: "Practice f-strings & booleans", detail: "Format prices with `f'Total: {price:.2f}'`. Check truthy/falsy for `''`, `0`, `'hello'`, `1`, `None`." },
-      { id: "p1-a3", tag: "core", estMin: 25, title: "Practice conditionals + random", detail: "`import random; secret = random.randint(1, 20)`. Write one-shot high/low/correct checker." },
-      { id: "p1-a4", tag: "core", estMin: 40, title: "Build Number Guessing Game (`arman/guessing_game.py`)", detail: "Give user max 5 attempts in a `while` loop. Print 'Too high', 'Too low', or 'You win in X tries!'. Handle replay prompt `y/n`." },
-      { id: "p1-a5", tag: "core", estMin: 35, title: "Build 5-Question Quiz Scorer (`arman/quiz.py`)", detail: "Ask 5 Python questions, compare answers case-insensitively (`.strip().lower()`), track `score`, print final `%` and grade." },
-      { id: "p1-a6", tag: "core", estMin: 10, title: "Clean formatting & comments", detail: "Rename any vague variables (`a`, `x1`) to clear names (`guess`, `attempts_left`)." }
-    ],
-    mergeSteps: [
-      { id: "p1-m1", tag: "core", estMin: 15, title: "Create `prep-01/main_menu.py`", detail: "Single launcher menu offering `1) Calculator 2) Guessing Game 3) Quiz 4) Exit`." },
-      { id: "p1-m2", tag: "core", estMin: 15, title: "Swap & trace partner's code", detail: "Binit runs Arman's files and explains every loop aloud; Arman runs Binit's calculator and explains every `elif`." },
-      { id: "p1-m3", tag: "core", estMin: 15, title: "Commit & open first PRs", detail: "Push branch `p1-binit` / `p1-arman`, approve each other's PR, merge to `main`, post proof in Share Work." }
-    ],
-    drills: [
-      { prompt: "Write a loop that prints all even numbers from 1 to 50 and their sum.", hint: "Use `i % 2 == 0` inside `for i in range(1, 51)`.", answer: "total = 0\nfor i in range(1, 51):\n    if i % 2 == 0:\n        print(i)\n        total += i\nprint('Sum:', total)  # 650" },
-      { prompt: "Check if a user-entered word is a palindrome (ignoring case & spaces).", hint: "Normalize with `.replace(' ','').lower()`, compare to `s[::-1]`.", answer: "w = input().replace(' ', '').lower()\nprint(w == w[::-1])" },
-      { prompt: "Print FizzBuzz for 1..30 (Fizz if ÷3, Buzz if ÷5, FizzBuzz if both).", hint: "Check `% 15 == 0` FIRST before `% 3` or `% 5`.", answer: "for n in range(1, 31):\n    if n % 15 == 0: print('FizzBuzz')\n    elif n % 3 == 0: print('Fizz')\n    elif n % 5 == 0: print('Buzz')\n    else: print(n)" }
-    ],
-    interviewQA: [
-      { q: "Why does `input()` cause bugs in numeric comparisons like `'10' < '2'`?", a: "`input()` always returns a `str`. Strings compare alphabetically (`'1' < '2'`), so convert with `int()` or `float()` first." },
-      { q: "Difference between `break` and `continue`?", a: "`break` exits the loop completely; `continue` skips the rest of the current iteration and moves to the next one." },
-      { q: "What values are falsy in Python?", a: "`False`, `None`, `0`, `0.0`, empty string `''`, and empty collections `[]`, `{}`, `()`, `set()`." }
-    ]
-  },
-
-  P2: {
-    folder: "prep-02/",
-    commands: [
-      "mkdir prep-02 && cd prep-02",
-      "python binit/expense_tracker.py",
-      "python arman/contact_book.py"
-    ],
-    binitSteps: [
-      { id: "p2-b1", tag: "core", estMin: 20, title: "Practice lists & tuples", detail: "Create a list of 5 items: `.append()`, `.pop()`, `.remove()`, slicing, sorting (`sorted()` vs `.sort()`). Make a tuple `(lat, lon)` and verify assigning throws `TypeError`." },
-      { id: "p2-b2", tag: "core", estMin: 20, title: "Practice sets & dicts", detail: "Deduplicate `[1,2,2,3,3,3]` using `set()`. Build a word-frequency dict using `counts.get(word, 0) + 1`." },
-      { id: "p2-b3", tag: "core", estMin: 25, title: "Practice list/dict comprehensions", detail: "Rewrite a loop building squares of even numbers as `[n*n for n in range(10) if n % 2 == 0]`." },
-      { id: "p2-b4", tag: "core", estMin: 20, title: "Practice functions with return values", detail: "Write `add_expense(expenses, name, amount, cat)` returning updated list & `totals_by_category(expenses) -> dict`." },
-      { id: "p2-b5", tag: "core", estMin: 50, title: "Build CLI Expense Tracker (`binit/expense_tracker.py`)", detail: "Menu: add expense, list all, delete by index, print total & per-category breakdown. Keep every expense as a dict `{name, amount, category}`." },
-      { id: "p2-b6", tag: "core", estMin: 15, title: "Edge-case check", detail: "Delete from empty list, view totals when empty, enter uppercase `'Food'` vs `'food'` (normalize `.lower()`!)." }
-    ],
-    armanSteps: [
-      { id: "p2-a1", tag: "core", estMin: 25, title: "Practice nested dicts & lists", detail: "Model 3 users each with `name`, `skills` (list), `scores` (dict). Print users who know `'python'`." },
-      { id: "p2-a2", tag: "core", estMin: 20, title: "Practice string parsing & joining", detail: "Split `'  binit , arman , alex  '` into clean stripped names list, then rejoin with `' | '`." },
-      { id: "p2-a3", tag: "core", estMin: 25, title: "Practice scope & default args", detail: "Demo local vs global variable bug. Write `greet(name, role='AI Engineer')` and keyword args call." },
-      { id: "p2-a4", tag: "core", estMin: 55, title: "Build CLI Contact Book (`arman/contact_book.py`)", detail: "Dict keyed by lowercase name → `{phone, email, tag}`. Functions: `add_contact`, `search_contact` (partial match!), `update_contact`, `delete_contact`." },
-      { id: "p2-a5", tag: "core", estMin: 25, title: "Write simple print/assert tests", detail: "Add a `run_checks()` function asserting add → search → update → delete all return expected values." }
-    ],
-    mergeSteps: [
-      { id: "p2-m1", tag: "core", estMin: 20, title: "Combine into `prep-02/dashboard.py`", detail: "Import helper functions from both modules into one menu (no duplicated logic)." },
-      { id: "p2-m2", tag: "core", estMin: 25, title: "Solve 5 beginner Python drills aloud", detail: "Two-sum brute force vs dict, word count, remove duplicates preserving order, flatten 2D list, invert dict." }
-    ],
-    drills: [
-      { prompt: "Count word frequencies in a sentence and return top 3 words.", hint: "Split lowercased text, count with `dict.get()`, sort `items()` by value desc.", answer: "counts = {}\nfor w in text.lower().split():\n    counts[w] = counts.get(w, 0) + 1\ntop3 = sorted(counts.items(), key=lambda x: x[1], reverse=True)[:3]" },
-      { prompt: "Remove duplicates from a list while preserving original order.", hint: "Track `seen = set()` and append unseen items to `out`.", answer: "seen, out = set(), []\nfor x in items:\n    if x not in seen:\n        seen.add(x); out.append(x)" },
-      { prompt: "Two Sum: return indices of two numbers adding to `target` in O(n).", hint: "Store `{num: index}` in a dict; check if `target - num` already exists.", answer: "seen = {}\nfor i, n in enumerate(nums):\n    if target - n in seen: return [seen[target - n], i]\n    seen[n] = i" }
-    ],
-    interviewQA: [
-      { q: "Why is `dict` / `set` lookup O(1) while `list` lookup is O(n)?", a: "Dicts and sets use hash tables to jump straight to the slot; lists must scan element-by-element." },
-      { q: "Difference between `lst.sort()` and `sorted(lst)`?", a: "`.sort()` mutates the list in-place and returns `None`; `sorted()` leaves original unchanged and returns a new list." },
-      { q: "Why is `def f(x, items=[]):` a famous Python bug?", a: "Default mutable arguments are created once at function definition and shared across all calls. Use `items=None`." }
-    ]
-  },
-
-  P3: {
-    folder: "prep-03/",
-    commands: [
-      "mkdir prep-03 && cd prep-03",
-      "python binit/marks_analyzer.py",
-      "python arman/task_manager.py"
-    ],
-    binitSteps: [
-      { id: "p3-b1", tag: "core", estMin: 20, title: "Practice `pathlib` & text file I/O", detail: "Use `Path('notes.txt')` with `with open(..., 'r', encoding='utf-8') as f:`. Practice write (`'w'`), append (`'a'`), read." },
-      { id: "p3-b2", tag: "core", estMin: 25, title: "Practice `csv.DictReader` & `json.dump/load`", detail: "Create `students.csv` (name, math, science, python). Read rows as dicts, convert scores to `int`, write summary JSON with `indent=2`." },
-      { id: "p3-b3", tag: "core", estMin: 25, title: "Practice `try / except / else / finally`", detail: "Catch specific exceptions: `FileNotFoundError`, `ValueError`, `ZeroDivisionError`. Print clear error messages." },
-      { id: "p3-b4", tag: "core", estMin: 20, title: "Add type hints to every function", detail: "Annotate e.g. `def load_marks(path: Path) -> list[dict[str, str]]:` and `-> dict[str, float]`." },
-      { id: "p3-b5", tag: "core", estMin: 45, title: "Build Student Marks Analyzer (`binit/marks_analyzer.py`)", detail: "Output class avg, topper, per-subject avg, pass/fail list to `summary.json`. Handle missing/corrupt rows cleanly." },
-      { id: "p3-b6", tag: "core", estMin: 15, title: "Test corrupt CSV row", detail: "Put `'N/A'` in one score cell and verify script skips/logs it instead of crashing." }
-    ],
-    armanSteps: [
-      { id: "p3-a1", tag: "core", estMin: 25, title: "Learn class syntax (`__init__`, `self`, `__repr__`)", detail: "Create a `Student(name, scores)` class with `.average()` and `.passed(min_score=40)` methods." },
-      { id: "p3-a2", tag: "core", estMin: 20, title: "Split code across modules", detail: "Put `Task` class in `models.py` and import it inside `task_manager.py`. Add `if __name__ == '__main__':` guard." },
-      { id: "p3-a3", tag: "core", estMin: 55, title: "Build `TaskManager` (`arman/task_manager.py`)", detail: "Methods: `add(title)`, `complete(id)`, `list_pending()`, `save(path)`, `load(path)`. Persist to `tasks.json`!" },
-      { id: "p3-a4", tag: "core", estMin: 25, title: "Add simple inheritance example", detail: "Create `TimedTask(Task)` adding a `due_date` attribute using `super().__init__(...)`." },
-      { id: "p3-a5", tag: "core", estMin: 25, title: "Write `assert` checks", detail: "Test creating, saving, reloading from a temp JSON file, and completing a task." }
-    ],
-    mergeSteps: [
-      { id: "p3-m1", tag: "core", estMin: 20, title: "Verify JSON persistence end-to-end", detail: "Add items, quit terminal completely, relaunch, confirm all records reload cleanly." },
-      { id: "p3-m2", tag: "core", estMin: 15, title: "Write clean `prep-03/README.md`", detail: "Document how to run, sample CSV/JSON format, and 1 bug you fixed." },
-      { id: "p3-m3", tag: "core", estMin: 10, title: "Tag repo milestone `python-ramp-done`", detail: "Merge both PRs — you are ready for Week 1!" }
-    ],
-    drills: [
-      { prompt: "Safely load a JSON file returning `{}` if missing or corrupt.", hint: "Catch `(FileNotFoundError, json.JSONDecodeError)`.", answer: "import json\nfrom pathlib import Path\ndef load_json(p: Path) -> dict:\n    try:\n        return json.loads(p.read_text(encoding='utf-8'))\n    except (FileNotFoundError, json.JSONDecodeError):\n        return {}" },
-      { prompt: "Write a `Counter` class with `inc()`, `dec()`, `reset()`, and `value`.", hint: "Store `self.value = 0` in `__init__`.", answer: "class Counter:\n    def __init__(self, start: int = 0):\n        self.value = start\n    def inc(self): self.value += 1\n    def dec(self): self.value -= 1\n    def reset(self): self.value = 0" },
-      { prompt: "Given a list of dicts `[{'name':'A','score':80}, ...]`, safely find the highest scorer.", hint: "Handle empty list first, then use `max(rows, key=lambda r: r['score'])`.", answer: "top = max(rows, key=lambda r: r['score']) if rows else None" }
-    ],
-    interviewQA: [
-      { q: "What does `if __name__ == '__main__':` do?", a: "Runs the block only when the file is executed directly — not when imported by another module or test." },
-      { q: "Why prefer `json.loads()` validation with explicit exceptions over silent fallback?", a: "Silent failures hide corrupted data downstream; log the warning and decide consciously whether to skip or fail." },
-      { q: "Difference between a class attribute and an instance attribute?", a: "Class attribute is shared across all instances; instance attribute (`self.x`) belongs uniquely to one object." }
-    ]
+    folder: "concepts-only (no code today)",
+    commands: [],
+    binitSteps: [],
+    armanSteps: [],
+    mergeSteps: [],
+    drills: [],
+    interviewQA: []
   },
 
   D01: {

@@ -80,12 +80,12 @@ export function RoadmapView({
     <div className="space-y-4">
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-tight">33-Day Roadmap &amp; Readiness</h1>
+          <h1 className="text-2xl font-extrabold tracking-tight">{DAYS.length}-Day Roadmap &amp; Readiness</h1>
           <p className="text-sm text-[var(--text-muted)]">Click any day to open it. Checklist items enforce <b>partner-only verification</b>.</p>
         </div>
         <div className="inline-flex gap-1 p-1 rounded-xl bg-[var(--surface-2)] border border-[var(--border)]">
           <button onClick={() => setTab("grid")} className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${tab === "grid" ? "bg-[var(--surface-solid)] text-[var(--text)] shadow" : "text-[var(--text-muted)]"}`}>
-            Heatmap (33 Days)
+            Heatmap ({DAYS.length} Days)
           </button>
           <button onClick={() => setTab("checklist")} className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${tab === "checklist" ? "bg-[var(--surface-solid)] text-[var(--text)] shadow" : "text-[var(--text-muted)]"}`}>
             28-Item Checklist

@@ -37,7 +37,7 @@ export function CommandPalette({ open, startDate, onClose, onNavigate, onSelectD
       { id: "act-doubt", label: "Raise a Doubt", hint: "Q&A Board", group: "Quick Actions", icon: <HelpCircle className="w-4 h-4" />, run: onOpenDoubt },
       { id: "act-tb", label: "Open Jumbled Daily Test & Teach-Back", hint: "30m Console", group: "Quick Actions", icon: <Mic className="w-4 h-4" />, run: () => onNavigate("teachback") },
       { id: "act-jobs", label: "Open Job Hub & Metrics", hint: "Apps + Charts", group: "Quick Actions", icon: <Briefcase className="w-4 h-4" />, run: () => onNavigate("jobs") },
-      { id: "act-rm", label: "Open 33-Day Roadmap & Checklist", hint: "Heatmap", group: "Quick Actions", icon: <BookOpen className="w-4 h-4" />, run: () => onNavigate("roadmap") }
+      { id: "act-rm", label: "Open 31-Day Roadmap & Checklist", hint: "Heatmap", group: "Quick Actions", icon: <BookOpen className="w-4 h-4" />, run: () => onNavigate("roadmap") }
     ];
     const dayItems: CmdItem[] = DAYS.map((d, idx) => ({
       id: `day-${d.id}`,

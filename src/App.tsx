@@ -784,7 +784,7 @@ export function App() {
         </div>
         <div>
           <div className="font-extrabold text-[15px] leading-tight tracking-tight">AI Sprint Hub</div>
-          <div className="text-[11px] text-[var(--text-faint)]">Binit × Arman · 33 Days</div>
+          <div className="text-[11px] text-[var(--text-faint)]">Binit × Arman · {DAYS.length} Days</div>
         </div>
       </div>
 
@@ -1292,9 +1292,9 @@ export function App() {
             const blob = new Blob([ics], { type: "text/calendar;charset=utf-8" });
             const a = document.createElement("a");
             a.href = URL.createObjectURL(blob);
-            a.download = `binit-arman-ai-33-days-${state.settings.sprintStartDate}.ics`;
+            a.download = `binit-arman-ai-${DAYS.length}-days-${state.settings.sprintStartDate}.ics`;
             a.click();
-            showToast("33-day calendar (.ics) downloaded! Import into Google Calendar.");
+            showToast(`${DAYS.length}-day calendar (.ics) downloaded! Import into Google Calendar.`);
           }}
           onImport={(text) => {
             try {

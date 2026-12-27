@@ -50,7 +50,7 @@ export function LoginScreen({ passwordHashes, onLogin }: Props) {
           </div>
           <h1 className="text-2xl font-extrabold tracking-tight">AI Sprint Hub</h1>
           <p className="text-xs text-[var(--text-muted)]">
-            Binit × Arman · 33-Day AI Engineer Sprint<br />
+            Binit × Arman · 31-Day AI Engineer Sprint<br />
             Sign in with your personal ID to unlock your own checklist &amp; peer checks.
           </p>
         </div>
