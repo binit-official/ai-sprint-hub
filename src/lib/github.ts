@@ -49,8 +49,12 @@ export function loadGitHubToken(): string {
 export function saveGitHubToken(token: string): void {
   try {
     const clean = token.trim();
-    if (!clean) localStorage.removeItem(TOKEN_KEY);
-    else localStorage.setItem(TOKEN_KEY, clean);
+    if (!clean) {
+      localStorage.removeItem(TOKEN_KEY);
+    } else {
+      localStorage.setItem(TOKEN_KEY, clean);
+      localStorage.removeItem(PR_RESET_KEY); // Immediately clear unauthenticated cooldown!
+    }
   } catch { /* noop */ }
 }
 

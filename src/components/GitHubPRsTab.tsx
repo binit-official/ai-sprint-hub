@@ -125,8 +125,8 @@ export function GitHubPRsTab({
     onUpdate((s) => { s.settings.githubRepo = slug; });
     setRepoInput(slug);
     setShowSetup(false);
-    loadPRs(slug, tokenInput, false);
-    onToast(`Connected GitHub repo: ${slug}`);
+    loadPRs(slug, tokenInput, false, true);
+    onToast(tokenInput.trim() ? `Connected ${slug} with read-only token (5,000 req/hr)!` : `Connected GitHub repo: ${slug}`);
   };
 
   const syncMergedToToday = (pr: GitHubPR) => {
