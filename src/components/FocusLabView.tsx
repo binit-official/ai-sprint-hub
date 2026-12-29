@@ -338,17 +338,8 @@ export function FocusLabView({
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div>
           <h1 className="text-2xl font-extrabold tracking-tight flex items-center gap-2">
-            <Timer className="w-6 h-6 text-sky-400" /> {subTab === "bank" ? "Sprint Bank (₹ INR)" : subTab === "badges" ? "Titles, Badges & Leaderboard" : subTab === "pets" ? "3D Living Pets & Shop" : "Focus Lab — Study Time Logs"}
+            <Timer className="w-6 h-6 text-sky-400" /> {subTab === "bank" ? "Sprint Bank (₹ INR)" : subTab === "badges" ? "Badges & Rank" : subTab === "pets" ? "3D Pets & Shop" : "Focus Lab"}
           </h1>
-          <p className="text-sm text-[var(--text-muted)]">
-            {subTab === "bank"
-              ? "Real rupee banking for your sprint — earn from deep work, withdraw via ATM, send UPI gifts & mutual loans."
-              : subTab === "badges"
-                ? "Earn XP, climb ranks, equip custom titles, unlock 24 badges & track your friendly weekly lead!"
-                : subTab === "pets"
-                  ? "True 3D WebGL living animals — adopt a free Squirrel or Mouse, dress them in 3D gear, manage your Pet House & shop with ₹."
-                  : "Track real deep work with labels, Pomodoro presets, and Binit × Arman analytics. Timer keeps running across pages!"}
-          </p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           <div className="inline-flex gap-1 p-1 rounded-xl bg-[var(--surface-2)] border border-[var(--border)] flex-wrap">
@@ -386,14 +377,6 @@ export function FocusLabView({
             </button>
           )}
         </div>
-      </div>
-
-      {/* Phase Status Strip */}
-      <div className="flex items-center gap-2 flex-wrap text-[11px] font-semibold">
-        <span className="px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300">Phase 1: Timer &amp; Logs (Live)</span>
-        <span className="px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300">Phase 2: ₹ INR Sprint Bank &amp; ATM (Live)</span>
-        <span className="px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300">Phase 3: Titles &amp; Badges (Live)</span>
-        <span className="px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300">Phase 4: 3D Living Pets &amp; Shop (Live)</span>
       </div>
 
       {subTab === "bank" ? (

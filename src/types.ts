@@ -492,6 +492,20 @@ export interface PartnerPetState {
   totalFeedsCount?: number;
 }
 
+export interface StarBugEntry {
+  id: string;
+  owner: PartnerId;
+  dayId?: string;
+  title: string;
+  category: string;
+  situation: string;
+  task: string;
+  action: string;
+  result: string;
+  keyLearning: string;
+  createdAt: string;
+}
+
 export interface SprintState {
   version: number;
   updatedAt: string;
@@ -499,6 +513,7 @@ export interface SprintState {
   day0: Record<PartnerId, Record<string, boolean>>;
   days: Record<string, DayState>;
   doubts: DoubtItem[];
+  starBugs?: StarBugEntry[];
   readiness: Record<string, ReadinessState>;
   metrics: MetricSnapshot[];
   applications: JobApplication[];

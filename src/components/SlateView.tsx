@@ -93,10 +93,7 @@ export function SlateView({
     <div className="space-y-4">
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-tight">Shared Slate &amp; Message Box</h1>
-          <p className="text-sm text-[var(--text-muted)]">
-            Your joint scratchpad + quick sticky-note feed. Both <b>Binit</b> &amp; <b>Arman</b> can write here freely — pinned notes also appear on <b>Today</b>!
-          </p>
+          <h1 className="text-2xl font-extrabold tracking-tight">Shared Slate</h1>
         </div>
         <span className="text-xs font-semibold px-3 py-1.5 rounded-full bg-[var(--surface-2)] border border-[var(--border)]">
           Posting as <b style={{ color: active === "binit" ? "var(--binit)" : "var(--arman)" }}>{PARTNERS[active].name}</b>

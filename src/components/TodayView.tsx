@@ -20,7 +20,6 @@ import {
   Flame,
   GitBranch,
   HelpCircle,
-  Lightbulb,
   Lock,
   MessageSquareText,
   Mic,
@@ -82,8 +81,6 @@ export function TodayView({
 }: Props) {
   const [hideBothDone, setHideBothDone] = useState(false);
   const [partnerView, setPartnerView] = useState<"both" | PartnerId>("both");
-  const [openHints, setOpenHints] = useState<Record<string, boolean>>({});
-  const [openAnswers, setOpenAnswers] = useState<Record<string, boolean>>({});
   const [openQA, setOpenQA] = useState<Record<string, boolean>>({});
   const [breakModalOpen, setBreakModalOpen] = useState(false);
   const [swapModalCtx, setSwapModalCtx] = useState<{
@@ -869,7 +866,7 @@ export function TodayView({
               </div>
             </div>
             <p className="text-[11.5px] text-[var(--text-muted)] leading-snug">
-              Run <b><code>.ipynb</code> notebooks</b> with <b>Shift+Enter</b> (kernel: <code>AI Sprint (Python 3.13)</code>), run <b><code>.py</code> files</b> with the top-right <b>▶ Play</b> button, debug with <b>F5</b>, and test APIs with <b>Thunder Client</b>!
+              <code>.ipynb</code>: <b>Shift+Enter</b> · <code>.py</code>: <b>▶ Play</b> · Debug: <b>F5</b>
             </p>
             <pre className="rounded-xl p-3 text-xs font-mono overflow-x-auto leading-relaxed" style={{ background: "var(--code-bg)", color: "#e2e8f0", border: "1px solid var(--border)" }}>
               {playbook.commands.join("\n")}
@@ -924,11 +921,8 @@ export function TodayView({
           <div>
             <h2 className="font-extrabold text-base flex items-center gap-2">
               <Users className="w-4 h-4 text-[var(--green)]" />
-              Today&apos;s Topics — Binit &amp; Arman (Separate · No Duplicate Programs)
+              Today&apos;s Topics
             </h2>
-            <p className="text-xs text-[var(--text-muted)]">
-              Each card shows <b>only the topics</b> that partner leads explaining. Your partner clicks <b>✓ Understood / ✗ Not Yet</b> after you teach it!
-            </p>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
             <button
@@ -1044,11 +1038,8 @@ export function TodayView({
           <div>
             <h2 className="font-extrabold text-base flex items-center gap-2">
               <Code2 className="w-4 h-4 text-[var(--green)]" />
-              Shared Programs &amp; Practice Checklist ({allPrograms.length} items — Listed Once)
+              Shared Programs ({allPrograms.length})
             </h2>
-            <p className="text-xs text-[var(--text-muted)] mt-0.5">
-              Both partners complete every program/practice below — each person checks <b>only their own</b> box!
-            </p>
           </div>
           <div className="flex items-center gap-2 text-xs font-mono font-bold">
             <span className="px-2.5 py-1 rounded-full" style={{ background: "var(--binit-soft)", color: "var(--binit)" }}>
@@ -1237,60 +1228,15 @@ export function TodayView({
           <div className="pt-3 border-t border-[var(--border)] space-y-2">
             {!conceptsOnly && (
               <button onClick={() => onNavigate("teachback")} className="w-full py-2.5 rounded-xl text-xs font-semibold btn-brand cursor-pointer">
-                Take Jumbled Daily Test ({totalTestQs} Qs) →
+                Take Daily Quiz ({totalTestQs} Qs) →
               </button>
             )}
             <button onClick={() => onOpenDoubt(dayDef.id)} className="w-full py-2 rounded-xl text-xs font-semibold bg-[var(--surface-2)] hover:bg-[var(--surface-hover)] border border-[var(--border-strong)] cursor-pointer">
-              Stuck 15m? Raise a Doubt
+              Raise a Doubt
             </button>
           </div>
         </section>
       </div>
-
-      {/* Built-In Practice Drills */}
-      {playbook && playbook.drills.length > 0 && (
-        <section className="glass-card p-5 space-y-3">
-          <div className="flex items-center gap-2">
-            <Code2 className="w-4 h-4 text-[var(--binit)]" />
-            <h3 className="font-bold text-sm">Built-In Practice Drills (Both Solve All 3 — Reveal Hint/Solution Only When Stuck)</h3>
-          </div>
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
-            {playbook.drills.map((dr, idx) => {
-              const hk = `${dayDef.id}-h-${idx}`;
-              const ak = `${dayDef.id}-a-${idx}`;
-              return (
-                <div key={idx} className="surface-inset p-3.5 flex flex-col gap-2.5">
-                  <div className="text-[10.5px] font-bold font-mono text-[var(--binit)]">DRILL {idx + 1}</div>
-                  <p className="text-[13px] font-medium leading-snug flex-1">{dr.prompt}</p>
-                  <div className="flex gap-1.5 flex-wrap">
-                    <button onClick={() => setOpenHints((p) => ({ ...p, [hk]: !p[hk] }))} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[var(--bg-elev)] border border-[var(--border)] cursor-pointer">
-                      <Lightbulb className="w-3 h-3 text-amber-400" /> {openHints[hk] ? "Hide Hint" : "Hint"}
-                    </button>
-                    <button onClick={() => setOpenAnswers((p) => ({ ...p, [ak]: !p[ak] }))} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[var(--bg-elev)] border border-[var(--border)] cursor-pointer">
-                      <Check className="w-3 h-3 text-emerald-400" /> {openAnswers[ak] ? "Hide Solution" : "Solution"}
-                    </button>
-                  </div>
-                  {openHints[hk] && (
-                    <div className="text-[12px] p-2.5 rounded-lg" style={{ background: "var(--amber-soft)", color: "var(--text)" }}>
-                      <b>Hint:</b> {dr.hint}
-                    </div>
-                  )}
-                  {openAnswers[ak] && (
-                    <div className="relative">
-                      <pre className="rounded-lg p-2.5 text-[11.5px] font-mono overflow-x-auto whitespace-pre-wrap" style={{ background: "var(--code-bg)", color: "#e2e8f0" }}>
-                        {dr.answer}
-                      </pre>
-                      <button onClick={() => copyText(dr.answer, "Solution copied!")} className="absolute top-1.5 right-1.5 p-1 rounded bg-white/10 hover:bg-white/20 text-white cursor-pointer" title="Copy solution">
-                        <Copy className="w-3 h-3" />
-                      </button>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </section>
-      )}
 
       {/* Study Reference: Interview Q&A */}
       {playbook && playbook.interviewQA.length > 0 && (
@@ -1298,10 +1244,10 @@ export function TodayView({
           <div className="flex items-center justify-between gap-2 flex-wrap mb-1">
             <div className="flex items-center gap-2">
               <MessageSquareText className="w-4 h-4 text-[var(--arman)]" />
-              <h3 className="font-bold text-sm">Study Reference — Interview Q&amp;A (Included in Tonight&apos;s Jumbled Test!)</h3>
+              <h3 className="font-bold text-sm">Interview Q&amp;A</h3>
             </div>
             <button onClick={() => onNavigate("teachback")} className="text-xs font-semibold text-[var(--binit)] hover:underline cursor-pointer">
-              Take Blind Test →
+              Take Quiz →
             </button>
           </div>
           {playbook.interviewQA.map((item, idx) => {

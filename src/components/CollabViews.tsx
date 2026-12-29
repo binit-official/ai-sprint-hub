@@ -23,7 +23,7 @@ import {
 } from "lucide-react";
 import { DAYS, PARTNERS, TEACH_BACK_PHASES } from "../data/curriculum";
 import { safeUrl, uid } from "../lib/store";
-import { buildDailyTestBank, computeTestScore, getJumbledQuestions } from "../lib/testBank";
+import { buildDailyTestBank, computeTestScore, getJumbledQuestions, autoGradeAnswer, type AutoGradeResult } from "../lib/testBank";
 import { GitHubPRsTab } from "./GitHubPRsTab";
 import type { GitHubPR } from "../lib/github";
 import type { LiveEvent } from "../lib/presence";
@@ -95,9 +95,6 @@ export function WorkView({
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div>
           <h1 className="text-2xl font-extrabold tracking-tight">Share Work &amp; Pull Requests</h1>
-          <p className="text-sm text-[var(--text-muted)]">
-            Everything in one place — live GitHub PRs right in front, followed by daily proofs, screenshots &amp; peer checks.
-          </p>
         </div>
         <button
           onClick={() => onOpenProof(curDay.id, active)}
@@ -322,7 +319,6 @@ export function DoubtsView({
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div>
           <h1 className="text-2xl font-extrabold tracking-tight">Doubt Board</h1>
-          <p className="text-sm text-[var(--text-muted)]">Structured Q&amp;A pinned to sprint days — turn tough bugs into tonight&apos;s quiz questions.</p>
         </div>
         <button onClick={onOpenDoubt} className="btn-brand inline-flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-semibold cursor-pointer">
           <HelpCircle className="w-4 h-4" /> Raise Doubt
@@ -580,38 +576,66 @@ export function TeachBackView({
 
   const active = state.settings.activeUser;
   const isOwnTest = testTaker === active;
-  const canGradeTest = testTaker !== active;
+  const [autoChecks, setAutoChecks] = useState<Record<string, AutoGradeResult>>({});
 
-  const gradeQuestion = (pid: PartnerId, qId: string, grade: "correct" | "partial" | "wrong") => {
-    if (pid === active) {
-      onToast(`Only ${PARTNERS[other(pid)].name} can grade your test!`);
+  const checkOneQuestion = (qId: string, modelAns: string) => {
+    if (!isOwnTest) {
+      onToast(`Switch to ${PARTNERS[active].name}'s order to check your quiz.`);
       return;
     }
-    const nextGrades = { ...ds.dailyTests[pid].grades, [qId]: grade };
+    const userAns = attempt.answers[qId] || "";
+    const result = autoGradeAnswer(userAns, modelAns);
+    setAutoChecks((prev) => ({ ...prev, [qId]: result }));
+    const nextGrades = { ...ds.dailyTests[testTaker].grades, [qId]: result.grade };
     const bankPreview = buildDailyTestBank(dayDef, ds);
     const resPreview = computeTestScore(bankPreview, nextGrades);
+
     onUpdate((s) => {
       const day = s.days[dayDef.id];
-      day.dailyTests[pid].grades[qId] = grade;
-      day.dailyTests[pid].revealed[qId] = true;
+      day.dailyTests[testTaker].grades[qId] = result.grade;
+      day.dailyTests[testTaker].revealed[qId] = true;
       const bank = buildDailyTestBank(dayDef, day);
-      const res = computeTestScore(bank, day.dailyTests[pid].grades);
-      // Sync score (scaled out of 3 for compatibility) + automatic mastery rating!
-      day.quiz[`${pid}Score`] = Math.round((res.pts / Math.max(1, res.total)) * 3 * 10) / 10;
+      const res = computeTestScore(bank, day.dailyTests[testTaker].grades);
+      day.quiz[`${testTaker}Score`] = Math.round((res.pts / Math.max(1, res.total)) * 3 * 10) / 10;
       if (res.recommendedRating) {
-        day.quiz[`${pid}Rating`] = res.recommendedRating;
-        day.dailyTests[pid].completed = true;
+        day.quiz[`${testTaker}Rating`] = res.recommendedRating;
+        day.dailyTests[testTaker].completed = true;
       }
     });
+
     if (resPreview.recommendedRating) {
-      onEmitLive?.("test", `🏆 ${PARTNERS[pid].name} finished ${dayDef.code} Test!`, `Scored ${resPreview.pts}/${resPreview.total} (${resPreview.pct}%) graded by ${PARTNERS[active].name}.`, "teachback");
-      if (resPreview.pct >= 80) {
-        confetti({ particleCount: 65, spread: 70, origin: { y: 0.65 } });
-        onToast(`${PARTNERS[pid].name} passed Daily Test: ${resPreview.pts}/${resPreview.total} (${resPreview.pct}%)!`);
-      } else if (resPreview.pct < 50) {
-        onToast(`${PARTNERS[pid].name}: ${resPreview.pct}% — pinned for 20m re-teach tomorrow!`);
-      }
+      onEmitLive?.("test", `${PARTNERS[testTaker].name} finished ${dayDef.code} Test`, `${resPreview.pts}/${resPreview.total} (${resPreview.pct}%)`, "teachback");
+      if (resPreview.pct >= 80) confetti({ particleCount: 60, spread: 70, origin: { y: 0.65 } });
+      onToast(`Score: ${resPreview.pts}/${resPreview.total} (${resPreview.pct}%)`);
     }
+  };
+
+  const autoCheckAll = () => {
+    if (!isOwnTest) return;
+    const nextChecks: Record<string, AutoGradeResult> = {};
+    const nextGrades: Record<string, "correct" | "partial" | "wrong"> = {};
+    for (const q of jumbled) {
+      const res = autoGradeAnswer(attempt.answers[q.id] || "", q.answer);
+      nextChecks[q.id] = res;
+      nextGrades[q.id] = res.grade;
+    }
+    setAutoChecks((prev) => ({ ...prev, ...nextChecks }));
+    const resPreview = computeTestScore(rawBank, nextGrades);
+    onUpdate((s) => {
+      const day = s.days[dayDef.id];
+      Object.entries(nextGrades).forEach(([qId, gr]) => {
+        day.dailyTests[testTaker].grades[qId] = gr;
+        day.dailyTests[testTaker].revealed[qId] = true;
+      });
+      day.quiz[`${testTaker}Score`] = Math.round((resPreview.pts / Math.max(1, resPreview.total)) * 3 * 10) / 10;
+      if (resPreview.recommendedRating) {
+        day.quiz[`${testTaker}Rating`] = resPreview.recommendedRating;
+        day.dailyTests[testTaker].completed = true;
+      }
+    });
+    onEmitLive?.("test", `${PARTNERS[testTaker].name} finished ${dayDef.code} Test`, `${resPreview.pts}/${resPreview.total} (${resPreview.pct}%)`, "teachback");
+    if (resPreview.pct >= 80) confetti({ particleCount: 65, spread: 70, origin: { y: 0.65 } });
+    onToast(`Auto-checked ${jumbled.length} Qs: ${resPreview.pts}/${resPreview.total} (${resPreview.pct}%)`);
   };
 
   const renderScoreSummary = (pid: PartnerId, info: ReturnType<typeof computeTestScore>) => {
@@ -657,8 +681,7 @@ export function TeachBackView({
     <div className="space-y-4">
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-tight">Night Teach-Back — {dayDef.code}</h1>
-          <p className="text-sm text-[var(--text-muted)]">30 minutes per partner. Explain it cleanly, demo one bug, and quiz each other.</p>
+          <h1 className="text-2xl font-extrabold tracking-tight">Daily Quiz &amp; Teach-Back — {dayDef.code}</h1>
         </div>
         <div className="inline-flex gap-1 p-1 rounded-xl bg-[var(--surface-2)] border border-[var(--border)]">
           {(["binit", "arman"] as PartnerId[]).map((p) => (
@@ -688,17 +711,22 @@ export function TeachBackView({
             <div className="flex items-center gap-2 flex-wrap">
               <h2 className="font-extrabold text-base flex items-center gap-2">
                 <Shuffle className="w-4 h-4 text-[var(--arman)]" />
-                Daily Test — Same {rawBank.length} Questions, Jumbled Differently
+                Daily Quiz ({rawBank.length} Qs)
               </h2>
               <span className="text-[10.5px] font-mono px-2 py-0.5 rounded-full bg-[var(--surface-2)] border border-[var(--border)]">
-                Seed #{attempt.seed}
+                Auto-Checked
               </span>
             </div>
-            <p className="text-xs text-[var(--text-muted)] mt-0.5">
-              Covers 100% of {dayDef.code}&apos;s topics (quiz + interview Q&amp;As + saved doubts). Binit &amp; Arman get the <b>exact same questions in a different jumbled order</b>!
-            </p>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
+            {isOwnTest && (
+              <button
+                onClick={autoCheckAll}
+                className="btn-brand inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer"
+              >
+                <Zap className="w-3.5 h-3.5" /> Auto-Check All
+              </button>
+            )}
             <div className="inline-flex gap-1 p-1 rounded-xl bg-[var(--surface-2)] border border-[var(--border)]">
               {(["binit", "arman"] as PartnerId[]).map((p) => (
                 <button
@@ -708,22 +736,23 @@ export function TeachBackView({
                     testTaker === p ? "bg-[var(--surface-solid)] text-[var(--text)] shadow" : "text-[var(--text-muted)]"
                   }`}
                 >
-                  {PARTNERS[p].name}&apos;s Order
+                  {PARTNERS[p].name}
                 </button>
               ))}
             </div>
             <button
               onClick={() => {
                 onUpdate((s) => { s.days[dayDef.id].dailyTests[testTaker].seed += 1; });
-                onToast(`Reshuffled ${PARTNERS[testTaker].name}'s question order!`);
+                onToast(`Reshuffled ${PARTNERS[testTaker].name}'s quiz.`);
               }}
               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-[var(--surface-2)] hover:bg-[var(--surface-hover)] border border-[var(--border-strong)] cursor-pointer"
             >
-              <Shuffle className="w-3.5 h-3.5" /> Reshuffle
+              <Shuffle className="w-3.5 h-3.5" /> Shuffle
             </button>
             {isOwnTest && (
               <button
                 onClick={() => {
+                  setAutoChecks({});
                   onUpdate((s) => {
                     s.days[dayDef.id].dailyTests[testTaker] = {
                       seed: s.days[dayDef.id].dailyTests[testTaker].seed + 7,
@@ -735,7 +764,7 @@ export function TeachBackView({
                     s.days[dayDef.id].quiz[`${testTaker}Score`] = null;
                     s.days[dayDef.id].quiz[`${testTaker}Rating`] = null;
                   });
-                  onToast(`Reset ${PARTNERS[testTaker].name}'s attempt for a fresh retake!`);
+                  onToast("Quiz reset.");
                 }}
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-[var(--surface-2)] hover:bg-[var(--surface-hover)] border border-[var(--border)] cursor-pointer"
               >
@@ -783,7 +812,7 @@ export function TeachBackView({
                 <textarea
                   rows={2}
                   readOnly={!isOwnTest}
-                  placeholder={isOwnTest ? "Type your answer before revealing..." : `${PARTNERS[testTaker].name}'s answer (read-only — grade below!)`}
+                  placeholder={isOwnTest ? "Write your answer..." : `${PARTNERS[testTaker].name}'s answer (read-only)`}
                   className="input-ui text-xs resize-y"
                   value={ansVal}
                   onChange={(e) => onUpdate((s) => { s.days[dayDef.id].dailyTests[testTaker].answers[q.id] = e.target.value; })}
@@ -794,41 +823,38 @@ export function TeachBackView({
                     onClick={() => onUpdate((s) => { s.days[dayDef.id].dailyTests[testTaker].revealed[q.id] = !isRev; })}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[var(--bg-elev)] border border-[var(--border-strong)] cursor-pointer hover:bg-[var(--surface-hover)]"
                   >
-                    <Eye className="w-3.5 h-3.5" /> {isRev ? "Hide Model Answer" : "Reveal Model Answer"}
+                    <Eye className="w-3.5 h-3.5" /> {isRev ? "Hide Answer" : "Show Answer"}
                   </button>
 
-                  <div className="flex items-center gap-1.5">
-                    {!canGradeTest && <span className="text-[10.5px] text-[var(--text-faint)] mr-1">{PARTNERS[other(testTaker)].name} grades:</span>}
+                  {isOwnTest && (
                     <button
-                      disabled={!canGradeTest}
-                      onClick={() => gradeQuestion(testTaker, q.id, "correct")}
-                      className="px-2.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer border disabled:opacity-45 disabled:cursor-not-allowed"
-                      style={{ background: g === "correct" ? "var(--green)" : "var(--bg-elev)", color: g === "correct" ? "#052e16" : "var(--green)", borderColor: "rgba(52,211,153,0.45)" }}
+                      onClick={() => checkOneQuestion(q.id, q.answer)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer border border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25"
                     >
-                      ✓ Got It
+                      <CheckCircle2 className="w-3.5 h-3.5" /> {g ? "Re-check Answer" : "Check Answer"}
                     </button>
-                    <button
-                      disabled={!canGradeTest}
-                      onClick={() => gradeQuestion(testTaker, q.id, "partial")}
-                      className="px-2.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer border disabled:opacity-45 disabled:cursor-not-allowed"
-                      style={{ background: g === "partial" ? "var(--amber)" : "var(--bg-elev)", color: g === "partial" ? "#451a03" : "var(--amber)", borderColor: "rgba(251,191,36,0.45)" }}
-                    >
-                      ~ Partial
-                    </button>
-                    <button
-                      disabled={!canGradeTest}
-                      onClick={() => gradeQuestion(testTaker, q.id, "wrong")}
-                      className="px-2.5 py-1.5 rounded-lg text-xs font-bold cursor-pointer border disabled:opacity-45 disabled:cursor-not-allowed"
-                      style={{ background: g === "wrong" ? "var(--rose)" : "var(--bg-elev)", color: g === "wrong" ? "#fff" : "var(--rose)", borderColor: "rgba(251,113,133,0.45)" }}
-                    >
-                      ✗ Missed
-                    </button>
-                  </div>
+                  )}
                 </div>
 
                 {isRev && (
-                  <div className="text-xs p-3 rounded-lg border border-[var(--border)] bg-[var(--bg-elev)] leading-relaxed">
-                    <strong style={{ color: "var(--green)" }}>Model answer:</strong> {q.answer}
+                  <div className="text-xs p-3 rounded-lg border border-[var(--border)] bg-[var(--bg-elev)] leading-relaxed space-y-2">
+                    <div>
+                      <strong style={{ color: "var(--green)" }}>Model answer:</strong> {q.answer}
+                    </div>
+                    {autoChecks[q.id] && (
+                      <div className="flex flex-wrap gap-1.5 pt-1 border-t border-[var(--border)]">
+                        {autoChecks[q.id].matched.map((kw) => (
+                          <span key={`m-${kw}`} className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-mono text-[10px]">
+                            ✓ {kw}
+                          </span>
+                        ))}
+                        {autoChecks[q.id].missing.map((kw) => (
+                          <span key={`x-${kw}`} className="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-300 font-mono text-[10px]">
+                            − {kw}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 )}
               </div>

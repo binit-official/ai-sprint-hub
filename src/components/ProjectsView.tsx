@@ -63,11 +63,8 @@ export function ProjectsView({
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div>
           <h1 className="text-2xl font-extrabold tracking-tight flex items-center gap-2">
-            <Rocket className="w-6 h-6 text-[var(--binit)]" /> Industry Projects &amp; Agents
+            <Rocket className="w-6 h-6 text-[var(--binit)]" /> Projects &amp; Agents
           </h1>
-          <p className="text-sm text-[var(--text-muted)] max-w-3xl">
-            Zero generic &quot;Chat with PDF&quot; fluff. Pick <b>2–3 flagship builds</b> (start with <b>DocGuard AI</b> + <b>Sentinel Ops</b> + <b>MetricLens</b>) and ship them with real metrics, tests, and live URLs for your resume.
-          </p>
         </div>
         <span className="text-xs font-semibold px-3 py-1.5 rounded-full bg-[var(--surface-2)] border border-[var(--border)]">
           Tracking <b style={{ color: active === "binit" ? "var(--binit)" : "var(--arman)" }}>{PARTNERS[active].name}&apos;s</b> Portfolio (view-only for {PARTNERS[partner].name})

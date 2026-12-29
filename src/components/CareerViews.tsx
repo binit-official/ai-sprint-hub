@@ -18,14 +18,16 @@ import {
   Circle,
   Copy,
   ExternalLink,
+  Pencil,
   Plus,
   Search,
-  Trash2
+  Trash2,
+  X
 } from "lucide-react";
 import { DAILY_STEPS, DAYS, PARTNERS, READINESS_ITEMS } from "../data/curriculum";
 import { formatShortDate } from "../lib/dates";
-import { safeUrl } from "../lib/store";
-import type { AppStatus, PartnerId, SprintState, ViewId } from "../types";
+import { safeUrl, uid } from "../lib/store";
+import type { AppStatus, PartnerId, SprintState, StarBugEntry, ViewId } from "../types";
 
 /* ==================== ROADMAP + 28-ITEM CHECKLIST ==================== */
 export function RoadmapView({
@@ -80,8 +82,7 @@ export function RoadmapView({
     <div className="space-y-4">
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-tight">{DAYS.length}-Day Roadmap &amp; Readiness</h1>
-          <p className="text-sm text-[var(--text-muted)]">Click any day to open it. Checklist items enforce <b>partner-only verification</b>.</p>
+          <h1 className="text-2xl font-extrabold tracking-tight">{DAYS.length}-Day Roadmap</h1>
         </div>
         <div className="inline-flex gap-1 p-1 rounded-xl bg-[var(--surface-2)] border border-[var(--border)]">
           <button onClick={() => setTab("grid")} className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${tab === "grid" ? "bg-[var(--surface-solid)] text-[var(--text)] shadow" : "text-[var(--text-muted)]"}`}>
@@ -235,68 +236,425 @@ export function RoadmapView({
 }
 
 /* ==================== STAR BUG STORIES ==================== */
+const STAR_CATEGORIES = [
+  "Python / Control Flow",
+  "Python / Data Structures",
+  "FastAPI / Async",
+  "RAG / Retrieval",
+  "LLM / Prompting",
+  "Agents / Tools",
+  "Postgres / SQL",
+  "Testing / CI",
+  "Docker / Deploy"
+];
+
+function formatStarBugMarkdown(b: {
+  title: string;
+  category: string;
+  situation: string;
+  task: string;
+  action: string;
+  result: string;
+  keyLearning: string;
+}): string {
+  return [
+    `**Title:** ${b.title}`,
+    "",
+    `**Category:** ${b.category}`,
+    "",
+    `**Situation:** ${b.situation}`,
+    "",
+    `**Task:** ${b.task}`,
+    "",
+    `**Action:** ${b.action}`,
+    "",
+    `**Result:** ${b.result}`,
+    "",
+    `**Key Learning:** ${b.keyLearning}`
+  ].join("\n");
+}
+
 export function StoriesView({
   state,
+  onUpdate,
   onNavigate,
   onToast
 }: {
   state: SprintState;
+  onUpdate: (fn: (s: SprintState) => void) => void;
   onNavigate: (v: ViewId) => void;
   onToast: (msg: string) => void;
 }) {
+  const active: PartnerId = state.settings.activeUser;
   const [search, setSearch] = useState("");
-  const stories = DAYS.flatMap((d) =>
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draft, setDraft] = useState({
+    title: "",
+    category: "Python / Control Flow",
+    dayId: DAYS[state.settings.currentDayIndex]?.id || "",
+    situation: "",
+    task: "",
+    action: "",
+    result: "",
+    keyLearning: ""
+  });
+
+  const resetForm = () => {
+    setEditingId(null);
+    setDraft({
+      title: "",
+      category: "Python / Control Flow",
+      dayId: DAYS[state.settings.currentDayIndex]?.id || "",
+      situation: "",
+      task: "",
+      action: "",
+      result: "",
+      keyLearning: ""
+    });
+  };
+
+  const openNew = () => {
+    resetForm();
+    setFormOpen(true);
+  };
+
+  const openEdit = (b: StarBugEntry) => {
+    setEditingId(b.id);
+    setDraft({
+      title: b.title,
+      category: b.category,
+      dayId: b.dayId || "",
+      situation: b.situation,
+      task: b.task,
+      action: b.action,
+      result: b.result,
+      keyLearning: b.keyLearning
+    });
+    setFormOpen(true);
+  };
+
+  const handleSave = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!draft.title.trim() || !draft.situation.trim() || !draft.action.trim()) {
+      onToast("Fill at least Title, Situation, and Action.");
+      return;
+    }
+    const clean = {
+      title: draft.title.trim(),
+      category: draft.category.trim() || "General",
+      dayId: draft.dayId || undefined,
+      situation: draft.situation.trim(),
+      task: draft.task.trim(),
+      action: draft.action.trim(),
+      result: draft.result.trim(),
+      keyLearning: draft.keyLearning.trim()
+    };
+    if (editingId) {
+      onUpdate((s) => {
+        const list = s.starBugs || [];
+        const target = list.find((x) => x.id === editingId && x.owner === active);
+        if (target) Object.assign(target, clean);
+      });
+      onToast("STAR bug updated.");
+    } else {
+      const entry: StarBugEntry = {
+        id: uid("star"),
+        owner: active,
+        ...clean,
+        createdAt: new Date().toISOString()
+      };
+      onUpdate((s) => {
+        if (!Array.isArray(s.starBugs)) s.starBugs = [];
+        s.starBugs.unshift(entry);
+      });
+      onToast("STAR bug added.");
+    }
+    setFormOpen(false);
+    resetForm();
+  };
+
+  const q = search.trim().toLowerCase();
+  const manualBugs = (state.starBugs || []).filter((b) => {
+    if (!q) return true;
+    return `${b.title} ${b.category} ${b.situation} ${b.task} ${b.action} ${b.result} ${b.keyLearning}`.toLowerCase().includes(q);
+  });
+
+  const proofStories = DAYS.flatMap((d) =>
     (["binit", "arman"] as PartnerId[])
       .map((p) => ({ d, p, pr: state.days[d.id].proofs[p] }))
       .filter((x) => x.pr?.bugHit?.trim())
   ).reverse().filter((x) => {
-    if (!search.trim()) return true;
-    return `${x.d.title} ${x.pr!.bugHit} ${x.pr!.bugFix} ${x.pr!.summary}`.toLowerCase().includes(search.toLowerCase());
+    if (!q) return true;
+    return `${x.d.title} ${x.pr!.bugHit} ${x.pr!.bugFix} ${x.pr!.summary}`.toLowerCase().includes(q);
   });
 
   return (
     <div className="space-y-4">
-      <div className="flex items-start justify-between gap-3 flex-wrap">
+      <div className="flex items-center justify-between gap-3 flex-wrap">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-tight">STAR Bug Story Bank</h1>
-          <p className="text-sm text-[var(--text-muted)]">Every bug logged in Share Work auto-collects here for behavioral interviews.</p>
+          <h1 className="text-2xl font-extrabold tracking-tight">STAR Bugs</h1>
         </div>
-        <div className="relative w-full sm:w-64">
-          <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-faint)]" />
-          <input className="input-ui pl-8 text-xs" placeholder="Search bugs..." value={search} onChange={(e) => setSearch(e.target.value)} />
+        <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto">
+          <div className="relative flex-1 sm:w-56">
+            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-faint)]" />
+            <input className="input-ui pl-8 text-xs" placeholder="Search..." value={search} onChange={(e) => setSearch(e.target.value)} />
+          </div>
+          <button
+            onClick={() => (formOpen ? (setFormOpen(false), resetForm()) : openNew())}
+            className="btn-brand inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold cursor-pointer shrink-0"
+          >
+            {formOpen ? <X className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
+            {formOpen ? "Close" : "Add STAR Bug"}
+          </button>
         </div>
       </div>
 
-      {stories.length === 0 ? (
-        <div className="glass-card p-12 text-center border-dashed">
-          <h4 className="font-bold text-base mb-1">No war stories yet</h4>
-          <p className="text-sm text-[var(--text-muted)] mb-4">Log &quot;1 Bug I Hit &amp; How I Fixed It&quot; inside your daily proof posts — interviewers love real debugging stories.</p>
-          <button onClick={() => onNavigate("work")} className="btn-brand px-4 py-2 rounded-xl text-sm font-semibold cursor-pointer">Go to Share Work</button>
+      {/* Add / Edit STAR Bug Form */}
+      {formOpen && (
+        <motion.form
+          initial={{ opacity: 0, y: -6 }}
+          animate={{ opacity: 1, y: 0 }}
+          onSubmit={handleSave}
+          className="glass-card p-5 space-y-3"
+        >
+          <div className="text-sm font-extrabold">{editingId ? "Edit STAR Bug" : "New STAR Bug"}</div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="md:col-span-2">
+              <label className="block text-[11px] font-bold text-[var(--text-muted)] mb-1">Title *</label>
+              <input
+                className="input-ui text-xs"
+                placeholder="e.g. Marks processor returned None due to incorrect indentation and missing return"
+                value={draft.title}
+                onChange={(e) => setDraft((d) => ({ ...d, title: e.target.value }))}
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-[var(--text-muted)] mb-1">Category *</label>
+              <input
+                list="star-bug-cats"
+                className="input-ui text-xs"
+                placeholder="e.g. Python / Control Flow"
+                value={draft.category}
+                onChange={(e) => setDraft((d) => ({ ...d, category: e.target.value }))}
+              />
+              <datalist id="star-bug-cats">
+                {STAR_CATEGORIES.map((c) => <option key={c} value={c} />)}
+              </datalist>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[11px] font-bold mb-1" style={{ color: "var(--rose)" }}>Situation *</label>
+              <textarea
+                rows={3}
+                className="input-ui text-xs resize-y"
+                placeholder="What failed and what error appeared?"
+                value={draft.situation}
+                onChange={(e) => setDraft((d) => ({ ...d, situation: e.target.value }))}
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-amber-300 mb-1">Task</label>
+              <textarea
+                rows={3}
+                className="input-ui text-xs resize-y"
+                placeholder="What did you need to identify or restore?"
+                value={draft.task}
+                onChange={(e) => setDraft((d) => ({ ...d, task: e.target.value }))}
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold mb-1" style={{ color: "var(--green)" }}>Action *</label>
+              <textarea
+                rows={3}
+                className="input-ui text-xs resize-y"
+                placeholder="What root cause did you find and what fix did you apply?"
+                value={draft.action}
+                onChange={(e) => setDraft((d) => ({ ...d, action: e.target.value }))}
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-sky-300 mb-1">Result</label>
+              <textarea
+                rows={3}
+                className="input-ui text-xs resize-y"
+                placeholder="Outcome, tests added, or error eliminated."
+                value={draft.result}
+                onChange={(e) => setDraft((d) => ({ ...d, result: e.target.value }))}
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
+            <div className="md:col-span-3">
+              <label className="block text-[11px] font-bold text-violet-300 mb-1">Key Learning</label>
+              <textarea
+                rows={2}
+                className="input-ui text-xs resize-y"
+                placeholder="Core takeaway for interviews and future debugging."
+                value={draft.keyLearning}
+                onChange={(e) => setDraft((d) => ({ ...d, keyLearning: e.target.value }))}
+              />
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold text-[var(--text-muted)] mb-1">Day (Optional)</label>
+              <select
+                className="input-ui text-xs"
+                value={draft.dayId}
+                onChange={(e) => setDraft((d) => ({ ...d, dayId: e.target.value }))}
+              >
+                <option value="" className="bg-[var(--surface-solid)]">None</option>
+                {DAYS.map((d) => (
+                  <option key={d.id} value={d.id} className="bg-[var(--surface-solid)]">{d.code}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => { setFormOpen(false); resetForm(); }}
+              className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-[var(--surface-2)] border border-[var(--border)] cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button type="submit" className="btn-brand px-4 py-2 rounded-xl text-xs font-bold cursor-pointer">
+              {editingId ? "Save Changes" : "Save STAR Bug"}
+            </button>
+          </div>
+        </motion.form>
+      )}
+
+      {/* List */}
+      {manualBugs.length === 0 && proofStories.length === 0 ? (
+        <div className="glass-card p-10 text-center border-dashed space-y-3">
+          <h4 className="font-bold text-base">No STAR bugs yet</h4>
+          <div className="flex justify-center gap-2">
+            <button onClick={openNew} className="btn-brand px-4 py-2 rounded-xl text-xs font-bold cursor-pointer">
+              + Add STAR Bug
+            </button>
+            <button onClick={() => onNavigate("work")} className="px-4 py-2 rounded-xl text-xs font-semibold bg-[var(--surface-2)] border border-[var(--border)] cursor-pointer">
+              Share Work
+            </button>
+          </div>
         </div>
       ) : (
         <div className="space-y-3">
-          {stories.map(({ d, p, pr }) => {
-            const copyText = `Context (${d.code} - ${d.title}): ${pr!.summary}\nBug/Problem: ${pr!.bugHit}\nAction & Fix: ${pr!.bugFix}`;
+          {manualBugs.map((b) => {
+            const isMine = b.owner === active;
+            const dayObj = b.dayId ? DAYS.find((d) => d.id === b.dayId) : null;
             return (
-              <article key={`${d.id}-${p}`} className="glass-card p-5" style={{ borderTop: `3px solid ${p === "binit" ? "var(--binit)" : "var(--arman)"}` }}>
-                <div className="flex items-center justify-between gap-2 flex-wrap mb-2.5">
-                  <div className="flex gap-2">
-                    <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full" style={{ background: p === "binit" ? "var(--binit-soft)" : "var(--arman-soft)", color: p === "binit" ? "var(--binit)" : "var(--arman)" }}>{PARTNERS[p].name}</span>
-                    <span className="text-[11px] px-2.5 py-0.5 rounded-full bg-[var(--surface-2)] border border-[var(--border)]">{d.code} · {d.title}</span>
+              <article
+                key={b.id}
+                className="glass-card p-5 space-y-2.5"
+                style={{ borderTop: `3px solid ${b.owner === "binit" ? "var(--binit)" : "var(--arman)"}` }}
+              >
+                <div className="flex items-start justify-between gap-2 flex-wrap">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span
+                        className="text-[10.5px] font-bold px-2 py-0.5 rounded-full"
+                        style={{
+                          background: b.owner === "binit" ? "var(--binit-soft)" : "var(--arman-soft)",
+                          color: b.owner === "binit" ? "var(--binit)" : "var(--arman)"
+                        }}
+                      >
+                        {PARTNERS[b.owner].name}
+                      </span>
+                      <span className="text-[10.5px] font-semibold px-2 py-0.5 rounded-full bg-[var(--surface-2)] border border-[var(--border)] text-amber-300">
+                        {b.category}
+                      </span>
+                      {dayObj && (
+                        <span className="text-[10.5px] font-mono px-2 py-0.5 rounded-full bg-[var(--surface-2)] border border-[var(--border)]">
+                          {dayObj.code}
+                        </span>
+                      )}
+                    </div>
+                    <h3 className="text-[15px] font-extrabold leading-snug">{b.title}</h3>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      onClick={async () => {
+                        await navigator.clipboard.writeText(formatStarBugMarkdown(b)).catch(() => {});
+                        onToast("Copied Markdown!");
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[var(--surface-2)] border border-[var(--border)] hover:bg-[var(--surface-hover)] cursor-pointer"
+                    >
+                      <Copy className="w-3 h-3" /> Copy
+                    </button>
+                    {isMine && (
+                      <>
+                        <button
+                          onClick={() => openEdit(b)}
+                          className="p-1.5 rounded-lg bg-[var(--surface-2)] border border-[var(--border)] hover:bg-[var(--surface-hover)] cursor-pointer"
+                          title="Edit"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          onClick={() => {
+                            onUpdate((s) => { s.starBugs = (s.starBugs || []).filter((x) => x.id !== b.id); });
+                            onToast("Deleted STAR bug.");
+                          }}
+                          className="p-1.5 rounded-lg bg-[var(--surface-2)] border border-[var(--border)] hover:text-rose-400 cursor-pointer"
+                          title="Delete"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 gap-1.5 text-[13px] leading-relaxed">
+                  <p><strong style={{ color: "var(--rose)" }}>Situation:</strong> {b.situation}</p>
+                  {b.task && <p><strong className="text-amber-300">Task:</strong> {b.task}</p>}
+                  <p><strong style={{ color: "var(--green)" }}>Action:</strong> {b.action}</p>
+                  {b.result && <p><strong className="text-sky-300">Result:</strong> {b.result}</p>}
+                  {b.keyLearning && <p><strong className="text-violet-300">Key Learning:</strong> {b.keyLearning}</p>}
+                </div>
+              </article>
+            );
+          })}
+
+          {proofStories.map(({ d, p, pr }) => {
+            const copyText = formatStarBugMarkdown({
+              title: `${d.code} — ${d.title}`,
+              category: d.phase,
+              situation: pr!.bugHit,
+              task: "",
+              action: pr!.bugFix || "",
+              result: pr!.summary || "",
+              keyLearning: ""
+            });
+            return (
+              <article key={`${d.id}-${p}`} className="glass-card p-5 space-y-1.5" style={{ borderTop: `3px solid ${p === "binit" ? "var(--binit)" : "var(--arman)"}` }}>
+                <div className="flex items-center justify-between gap-2 flex-wrap mb-1">
+                  <div className="flex gap-1.5 flex-wrap">
+                    <span className="text-[10.5px] font-bold px-2 py-0.5 rounded-full" style={{ background: p === "binit" ? "var(--binit-soft)" : "var(--arman-soft)", color: p === "binit" ? "var(--binit)" : "var(--arman)" }}>{PARTNERS[p].name}</span>
+                    <span className="text-[10.5px] px-2 py-0.5 rounded-full bg-[var(--surface-2)] border border-[var(--border)]">{d.code}</span>
+                    <span className="text-[10.5px] px-2 py-0.5 rounded-full bg-[var(--surface-2)] border border-[var(--border)] text-[var(--text-faint)]">Proof</span>
                   </div>
                   <button
                     onClick={async () => {
                       await navigator.clipboard.writeText(copyText).catch(() => {});
-                      onToast("Copied STAR story!");
+                      onToast("Copied Markdown!");
                     }}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-[var(--surface-2)] border border-[var(--border)] hover:bg-[var(--surface-hover)] cursor-pointer"
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[var(--surface-2)] border border-[var(--border)] hover:bg-[var(--surface-hover)] cursor-pointer"
                   >
-                    <Copy className="w-3 h-3" /> Copy STAR
+                    <Copy className="w-3 h-3" /> Copy
                   </button>
                 </div>
-                <p className="text-[13px] mb-1.5"><strong style={{ color: "var(--rose)" }}>Situation / Bug:</strong> {pr!.bugHit}</p>
-                <p className="text-[13px] mb-1.5"><strong style={{ color: "var(--green)" }}>Action / Fix:</strong> {pr!.bugFix || "Add root cause in Share Work → Edit."}</p>
-                {pr!.summary && <p className="text-xs text-[var(--text-muted)]"><strong>Result / Context:</strong> {pr!.summary}</p>}
+                <p className="text-[13px]"><strong style={{ color: "var(--rose)" }}>Situation:</strong> {pr!.bugHit}</p>
+                <p className="text-[13px]"><strong style={{ color: "var(--green)" }}>Action:</strong> {pr!.bugFix || "Add fix in Share Work."}</p>
+                {pr!.summary && <p className="text-xs text-[var(--text-muted)]"><strong>Result:</strong> {pr!.summary}</p>}
               </article>
             );
           })}
@@ -331,8 +689,7 @@ export function JobsView({
     <div className="space-y-4">
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div>
-          <h1 className="text-2xl font-extrabold tracking-tight">Job Hub &amp; Capstone Metrics</h1>
-          <p className="text-sm text-[var(--text-muted)]">Launch Day 21 with a live URL and measured eval numbers. Keep shipping and applying daily.</p>
+          <h1 className="text-2xl font-extrabold tracking-tight">Job Hub &amp; Metrics</h1>
         </div>
         <div className="inline-flex gap-1 p-1 rounded-xl bg-[var(--surface-2)] border border-[var(--border)]">
           <button onClick={() => setTab("apps")} className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer ${tab === "apps" ? "bg-[var(--surface-solid)] text-[var(--text)] shadow" : "text-[var(--text-muted)]"}`}>

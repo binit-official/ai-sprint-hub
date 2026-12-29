@@ -109,6 +109,8 @@ export function computePartnerStats(state: SprintState, user: PartnerId): Partne
     }
   }
 
+  const manualStarBugs = (state.starBugs || []).filter((b) => b.owner === user).length;
+  bugsLogged += manualStarBugs;
   const appsSent = (state.applications || []).filter((a) => a.owner === user).length;
   const totalEarned = state.bank?.accounts?.[user]?.totalEarned || 0;
   const giftsSent = (state.bank?.transactions || []).filter((t) => t.user === user && t.kind === "gift_out").length;

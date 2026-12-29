@@ -49,11 +49,8 @@ export function VscodeSetupView({
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div>
           <h1 className="text-2xl font-extrabold tracking-tight flex items-center gap-2">
-            <Laptop className="w-6 h-6 text-[var(--binit)]" /> VS Code &amp; Jupyter Setup Lab
+            <Laptop className="w-6 h-6 text-[var(--binit)]" /> VS Code &amp; Jupyter Setup
           </h1>
-          <p className="text-sm text-[var(--text-muted)] max-w-3xl">
-            Everything in our 33-day sprint runs visually inside <b>VS Code + Jupyter Notebooks (<code>.ipynb</code>)</b> — plus <b>Google Colab T4 GPU</b> for Day 23 fine-tuning. No memorizing CLI commands!
-          </p>
         </div>
         <span className="text-xs font-bold font-mono px-3 py-1.5 rounded-full" style={{ background: "var(--green-soft)", color: "var(--green)" }}>
           {PARTNERS[active].name}: {meDone}/{VSCODE_EXTENSIONS.length} ({mePct}%)

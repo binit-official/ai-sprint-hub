@@ -107,6 +107,7 @@ export function createDefaultState(): SprintState {
     day0: { binit: {}, arman: {} },
     days,
     doubts: [],
+    starBugs: [],
     readiness,
     metrics: [],
     applications: [],
@@ -189,6 +190,7 @@ export function mergeWithDefaults(
     days: { ...base.days },
     readiness: { ...base.readiness },
     doubts: Array.isArray(loaded.doubts) ? loaded.doubts : [],
+    starBugs: Array.isArray(loaded.starBugs) ? loaded.starBugs : [],
     metrics: Array.isArray(loaded.metrics) ? loaded.metrics : [],
     applications: Array.isArray(loaded.applications) ? loaded.applications : [],
     slate: {
@@ -378,6 +380,7 @@ export class RealtimeRoom {
       day0: state.day0,
       days: state.days,
       doubts: state.doubts,
+      starBugs: state.starBugs || [],
       readiness: state.readiness,
       metrics: state.metrics,
       applications: state.applications,

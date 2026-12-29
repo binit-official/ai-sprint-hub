@@ -114,3 +114,93 @@ export function computeTestScore(
     graded < total ? null : pct >= 80 ? "pass" : pct >= 50 ? "explain" : "fail";
   return { pts, total, graded, pct, missed, recommendedRating };
 }
+
+const STOPWORDS = new Set([
+  "the", "and", "for", "with", "that", "this", "from", "are", "was", "were",
+  "have", "has", "had", "not", "but", "can", "will", "would", "could", "should",
+  "about", "into", "when", "where", "what", "which", "while", "your", "their",
+  "they", "them", "then", "than", "also", "only", "just", "more", "most", "some",
+  "such", "each", "both", "very", "use", "used", "using", "you", "because", "over",
+  "under", "after", "before", "between", "through", "during", "does", "done", "doing",
+  "like", "make", "makes", "made", "need", "needs", "keep", "give", "gives", "been",
+  "being", "without", "within", "always", "never", "instead", "rather", "often", "may",
+  "even", "much", "many", "any", "all", "its", "it's", "one", "two", "first", "model",
+  "answer", "official", "docs", "discuss", "aloud", "verify", "against"
+]);
+
+function normalizeTokens(text: string): string[] {
+  return (text || "")
+    .toLowerCase()
+    .replace(/[`'"(){}[\],;:.!?/\\<>+=*]/g, " ")
+    .split(/\s+/)
+    .map((t) => t.trim())
+    .filter((t) => t.length >= 2 && !STOPWORDS.has(t));
+}
+
+function stemToken(t: string): string {
+  if (t.length > 5 && t.endsWith("ing")) return t.slice(0, -3);
+  if (t.length > 4 && t.endsWith("ed")) return t.slice(0, -2);
+  if (t.length > 4 && t.endsWith("es")) return t.slice(0, -2);
+  if (t.length > 3 && t.endsWith("s") && !t.endsWith("ss")) return t.slice(0, -1);
+  return t;
+}
+
+export interface AutoGradeResult {
+  grade: "correct" | "partial" | "wrong";
+  pct: number;
+  matched: string[];
+  missing: string[];
+}
+
+/** Auto-checks a user's written answer against the official model answer via technical keyword matching. */
+export function autoGradeAnswer(userAnswer: string, modelAnswer: string): AutoGradeResult {
+  const cleanUser = (userAnswer || "").trim();
+  if (cleanUser.length < 3) {
+    const modelKeys = Array.from(new Set(normalizeTokens(modelAnswer))).slice(0, 6);
+    return { grade: "wrong", pct: 0, matched: [], missing: modelKeys };
+  }
+
+  const rawModelTokens = normalizeTokens(modelAnswer);
+  // Deduplicate keeping first occurrence (up to 12 most informative keywords)
+  const seenStems = new Set<string>();
+  const keyTerms: string[] = [];
+  for (const tok of rawModelTokens) {
+    const st = stemToken(tok);
+    if (seenStems.has(st)) continue;
+    if (tok.length >= 3 || ["id", "db", "io", "ai", "ml", "pr", "ci", "o1", "on", "py"].includes(tok)) {
+      seenStems.add(st);
+      keyTerms.push(tok);
+    }
+    if (keyTerms.length >= 12) break;
+  }
+
+  if (keyTerms.length === 0) {
+    const pass = cleanUser.length >= 8;
+    return { grade: pass ? "correct" : "partial", pct: pass ? 100 : 50, matched: [], missing: [] };
+  }
+
+  const userTokens = normalizeTokens(cleanUser);
+  const userStems = new Set(userTokens.map(stemToken));
+  const lowerUser = cleanUser.toLowerCase();
+
+  const matched: string[] = [];
+  const missing: string[] = [];
+
+  for (const term of keyTerms) {
+    const st = stemToken(term);
+    if (userStems.has(st) || lowerUser.includes(term)) matched.push(term);
+    else missing.push(term);
+  }
+
+  const recall = matched.length / keyTerms.length;
+  // Extra credit when the user writes a thoughtful multi-word answer covering core terms
+  const pct = Math.min(100, Math.round(recall * 100));
+  const grade: "correct" | "partial" | "wrong" =
+    recall >= 0.45 || (matched.length >= 3 && recall >= 0.35)
+      ? "correct"
+      : recall >= 0.18 || matched.length >= 1
+        ? "partial"
+        : "wrong";
+
+  return { grade, pct, matched, missing: missing.slice(0, 6) };
+}

@@ -704,6 +704,7 @@ export function App() {
       if (ds.proofs.binit) { proofs++; if (ds.proofs.binit.bugHit?.trim()) bugs++; }
       if (ds.proofs.arman) { proofs++; if (ds.proofs.arman.bugHit?.trim()) bugs++; }
     });
+    bugs += (state.starBugs || []).length;
     const d21Idx = DAYS.findIndex((d) => d.id === "D21");
     const daysLeft = daysUntilDate(state.settings.sprintStartDate, d21Idx);
     return {
@@ -1534,7 +1535,7 @@ export function App() {
                 />
               )}
               {view === "stories" && (
-                <StoriesView state={state} onNavigate={setView} onToast={showToast} />
+                <StoriesView state={state} onUpdate={updateState} onNavigate={setView} onToast={showToast} />
               )}
               {view === "jobs" && (
                 <JobsView
