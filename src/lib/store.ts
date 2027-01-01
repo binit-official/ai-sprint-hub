@@ -78,7 +78,10 @@ function emptyDay(def: DayDefinition): DayState {
 }
 
 export function createDefaultState(): SprintState {
-  const startDate = ENV_START_DATE || DEFAULT_START_DATE;
+  const startDate =
+    ENV_START_DATE && ENV_START_DATE !== "2026-12-25" && ENV_START_DATE !== "2026-12-28"
+      ? ENV_START_DATE
+      : DEFAULT_START_DATE;
   const days: Record<string, DayState> = {};
   for (const d of DAYS) days[d.id] = emptyDay(d);
   const readiness: SprintState["readiness"] = {};
@@ -155,8 +158,10 @@ export function mergeWithDefaults(
   const base = createDefaultState();
   if (!loaded || typeof loaded !== "object") return base;
   const rawStartDate = loaded.settings?.sprintStartDate || base.settings.sprintStartDate;
-  // One-time schedule shift: old Dec 25 start (33 days) -> new Dec 28 start (31 days, merged P1-P3 concepts day)
-  const startDate = rawStartDate === "2026-12-25" ? DEFAULT_START_DATE : rawStartDate;
+  // One-time schedule shift: old Dec 25 / Dec 28 start -> new Dec 31 start so Day 02 lands on Sat, Jan 2, 2027
+  const startDate = rawStartDate === "2026-12-25" || rawStartDate === "2026-12-28"
+    ? DEFAULT_START_DATE
+    : rawStartDate;
   const autoSelect = loaded.settings?.autoSelectToday ?? true;
   const hasExplicitDay = typeof loaded.settings?.currentDayIndex === "number";
 

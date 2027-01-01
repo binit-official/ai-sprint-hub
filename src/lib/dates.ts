@@ -1,6 +1,6 @@
 import { DAYS } from "../data/curriculum";
 
-export const DEFAULT_START_DATE = "2026-12-28"; // Merged P1-P3 starts Mon, Dec 28, 2026 (31 days total)
+export const DEFAULT_START_DATE = "2026-12-31"; // P1–P3 Dec 31, Day 1 Jan 1, Day 2 Jan 2, 2027 (31 days total)
 
 function parseISODate(iso: string): Date {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || DEFAULT_START_DATE);
