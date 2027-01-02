@@ -131,9 +131,24 @@ export function computePartnerStreak(state: SprintState, user: PartnerId): Compu
   const meta = state.streaks?.[user] || createDefaultStreakMeta();
   const secByDate = collectStudySecByDate(state, user);
   const activeDates = collectActiveDates(state, user);
-  // Ignore stale un-reconciled frozenDates from v1/v2 bug until reconciledV3
-  const frozenList = meta.reconciledV3 ? meta.frozenDates || [] : [];
-  const frozenSet = new Set(frozenList);
+
+  // Only keep a frozen date if the day immediately before it was ACTUALLY studied (or also validly frozen).
+  // This permanently blocks stale v1/v2 bogus freezes like "2027-01-01" after missed Dec 30-31!
+  const rawFrozen = Array.from(new Set(meta.frozenDates || [])).sort();
+  const validFrozen: string[] = [];
+  const validFrozenSet = new Set<string>();
+  for (const iso of rawFrozen) {
+    if (activeDates.has(iso)) continue;
+    const prevDt = new Date(`${iso}T00:00:00`);
+    prevDt.setDate(prevDt.getDate() - 1);
+    const prevISO = toISODate(prevDt);
+    if (activeDates.has(prevISO) || validFrozenSet.has(prevISO)) {
+      validFrozen.push(iso);
+      validFrozenSet.add(iso);
+    }
+  }
+  const droppedBogusFreezeCount = rawFrozen.length - validFrozen.length;
+
   const activeToday = activeDates.has(todayStr);
   const todaySec = secByDate.get(todayStr) || 0;
 
@@ -143,12 +158,12 @@ export function computePartnerStreak(state: SprintState, user: PartnerId): Compu
     const dt = new Date(today);
     dt.setDate(dt.getDate() - i);
     const iso = toISODate(dt);
-    if (activeDates.has(iso) || frozenSet.has(iso)) current++;
+    if (activeDates.has(iso) || validFrozenSet.has(iso)) current++;
     else break;
   }
 
-  const trueBest = computeHistoricalBest(activeDates, frozenList);
-  const best = meta.reconciledV3 ? Math.max(meta.bestStreak || 0, trueBest, current) : Math.max(trueBest, current);
+  // Always derive Best strictly from real verified study logs (+ valid freezes) — never trust inflated stale numbers!
+  const best = computeHistoricalBest(activeDates, validFrozen);
   const tier = getStreakTier(current);
 
   const tiles14: StreakDayTile[] = [];
@@ -160,7 +175,7 @@ export function computePartnerStreak(state: SprintState, user: PartnerId): Compu
     const mins = Math.round((secByDate.get(iso) || 0) / 60);
     const status: StreakDayTile["status"] = activeDates.has(iso)
       ? "done"
-      : frozenSet.has(iso)
+      : validFrozenSet.has(iso)
         ? "frozen"
         : isToday
           ? "today-open"
@@ -186,7 +201,7 @@ export function computePartnerStreak(state: SprintState, user: PartnerId): Compu
     activeToday,
     todaySec,
     atRisk: !activeToday && current > 0,
-    freezesAvailable: meta.reconciledV3 ? meta.freezesAvailable : Math.max(1, meta.freezesAvailable),
+    freezesAvailable: Math.min(MAX_FREEZE_SHIELDS, meta.freezesAvailable + (droppedBogusFreezeCount > 0 ? droppedBogusFreezeCount : 0)),
     tierLabel: tier.label,
     multiplier: tier.mult,
     nextMilestone: tier.next,
@@ -201,8 +216,8 @@ export function computePartnerStreak(state: SprintState, user: PartnerId): Compu
 export function computeDuoStreak(state: SprintState): number {
   const bInfo = computePartnerStreak(state, "binit");
   const aInfo = computePartnerStreak(state, "arman");
-  const bFrozen = new Set(state.streaks?.binit?.reconciledV3 ? state.streaks.binit.frozenDates || [] : []);
-  const aFrozen = new Set(state.streaks?.arman?.reconciledV3 ? state.streaks.arman.frozenDates || [] : []);
+  const bFrozen = new Set(bInfo.tiles14.filter((t) => t.status === "frozen").map((t) => t.dateISO));
+  const aFrozen = new Set(aInfo.tiles14.filter((t) => t.status === "frozen").map((t) => t.dateISO));
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const bToday = bInfo.activeToday || bFrozen.has(toISODate(today));
