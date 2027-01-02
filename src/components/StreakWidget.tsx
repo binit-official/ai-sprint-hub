@@ -6,6 +6,7 @@ import {
   computeDuoStreak,
   computePartnerStreak,
   MAX_FREEZE_SHIELDS,
+  MIN_DAILY_STUDY_SEC,
   STREAK_FREEZE_PRICE
 } from "../lib/streaks";
 import type { PartnerId, SprintState } from "../types";
@@ -68,9 +69,25 @@ export function StreakHeaderPill({
               </span>
             </div>
 
+            {/* Today's study requirement bar */}
+            <div className="px-2.5 py-2 rounded-xl bg-white/5 border border-white/10 space-y-1">
+              <div className="flex justify-between text-[10.5px] font-semibold">
+                <span className="text-[var(--text-muted)]">Today&apos;s Timer Goal</span>
+                <span className={mine.activeToday ? "text-emerald-300 font-bold" : "text-amber-300"}>
+                  {Math.min(15, Math.floor(mine.todaySec / 60))}/{Math.round(MIN_DAILY_STUDY_SEC / 60)}m {mine.activeToday ? "✓" : ""}
+                </span>
+              </div>
+              <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-all ${mine.activeToday ? "bg-emerald-400" : "bg-amber-400"}`}
+                  style={{ width: `${Math.min(100, Math.round((mine.todaySec / MIN_DAILY_STUDY_SEC) * 100))}%` }}
+                />
+              </div>
+            </div>
+
             {mine.atRisk && (
               <div className="px-2.5 py-2 rounded-xl bg-amber-500/15 border border-amber-400/40 text-amber-200 font-semibold text-[11px]">
-                At risk — complete 1 task today ({mine.hoursLeftToday}h {mine.minsLeftToday}m left)
+                At risk — log {Math.max(1, Math.ceil((MIN_DAILY_STUDY_SEC - mine.todaySec) / 60))}m study today ({mine.hoursLeftToday}h {mine.minsLeftToday}m left)
               </div>
             )}
 
@@ -84,7 +101,7 @@ export function StreakHeaderPill({
                 {mine.tiles14.map((t) => (
                   <div
                     key={t.dateISO}
-                    title={`${t.label}: ${t.status === "done" ? "Active" : t.status === "frozen" ? "Frozen" : t.status === "today-open" ? "Today" : "Missed"}`}
+                    title={`${t.label}: ${t.minutes}m studied (${t.status === "done" ? "Active" : t.status === "frozen" ? "Frozen" : t.status === "today-open" ? "Today" : "Missed"})`}
                     className={`h-3.5 rounded-[4px] ${TILE_COLORS[t.status]}`}
                   />
                 ))}
@@ -151,7 +168,7 @@ export function StreakHeatmapCard({ state }: { state: SprintState }) {
               {info.tiles14.map((t) => (
                 <div
                   key={t.dateISO}
-                  title={`${t.label}: ${t.status === "done" ? "Active" : t.status === "frozen" ? "Frozen" : t.status === "today-open" ? "Today" : "Missed"}`}
+                  title={`${t.label}: ${t.minutes}m studied (${t.status === "done" ? "Active" : t.status === "frozen" ? "Frozen" : t.status === "today-open" ? "Today" : "Missed"})`}
                   className={`h-4 rounded-[4px] ${TILE_COLORS[t.status]}`}
                 />
               ))}

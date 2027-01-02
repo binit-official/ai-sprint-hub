@@ -509,9 +509,10 @@ export interface StarBugEntry {
 export interface PartnerStreakMeta {
   freezesAvailable: number;      // Max 3 shields
   frozenDates: string[];         // YYYY-MM-DD dates saved by a freeze
-  activeDates: string[];         // YYYY-MM-DD dates with verified activity
+  activeDates: string[];         // YYYY-MM-DD dates (legacy/manual override if needed)
   bestStreak: number;
   lastRewardMilestone: number;   // Last 7-day milestone that granted a free freeze
+  reconciledV2?: boolean;        // One-time cleanup of old credit-based fake streaks
 }
 
 export interface SprintState {

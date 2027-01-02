@@ -4,6 +4,7 @@ import type { PartnerId, PartnerStreakMeta, SprintState } from "../types";
 
 export const STREAK_FREEZE_PRICE = 2500;
 export const MAX_FREEZE_SHIELDS = 3;
+export const MIN_DAILY_STUDY_SEC = 15 * 60; // ≥15 min logged study time required to keep streak alive!
 
 export function createDefaultStreakMeta(): PartnerStreakMeta {
   return {
@@ -11,7 +12,8 @@ export function createDefaultStreakMeta(): PartnerStreakMeta {
     frozenDates: [],
     activeDates: [],
     bestStreak: 0,
-    lastRewardMilestone: 0
+    lastRewardMilestone: 0,
+    reconciledV2: true
   };
 }
 
@@ -31,41 +33,33 @@ export function todayISO(): string {
   return toISODate(new Date());
 }
 
-/** Collects every YYYY-MM-DD date on which `user` recorded real sprint activity. */
-export function collectActiveDates(state: SprintState, user: PartnerId): Set<string> {
-  const dates = new Set<string>(state.streaks?.[user]?.activeDates || []);
-
-  // 1) Study Timer / Logs
+/** Sums REAL logged study seconds per local calendar date (YYYY-MM-DD). */
+export function collectStudySecByDate(state: SprintState, user: PartnerId): Map<string, number> {
+  const byDate = new Map<string, number>();
   for (const l of state.studyLogs || []) {
-    if (l.user === user && l.durationSec >= 60) {
-      dates.add(toISODate(new Date(l.endedAt)));
-    }
+    if (l.user !== user || !Number.isFinite(l.durationSec) || l.durationSec <= 0) continue;
+    const dt = new Date(l.endedAt);
+    if (Number.isNaN(dt.getTime())) continue;
+    const iso = toISODate(dt);
+    byDate.set(iso, (byDate.get(iso) || 0) + l.durationSec);
   }
+  return byDate;
+}
 
-  // 2) Earned Sprint Bank work credits (excluding opening bonus)
-  for (const tx of state.bank?.transactions || []) {
-    if (tx.user === user && tx.kind === "credit" && tx.sourceKey !== `opening_${user}`) {
-      dates.add(toISODate(new Date(tx.createdAt)));
-    }
-  }
-
-  // 3) Daily Proofs & Quiz completions mapped to their sprint date
-  DAYS.forEach((d, idx) => {
-    const ds = state.days[d.id];
-    if (!ds) return;
-    const pr = ds.proofs[user];
-    if (pr) dates.add(toISODate(new Date(pr.updatedAt || getDayDate(state.settings.sprintStartDate, idx))));
-    if (ds.dailyTests[user]?.completed) {
-      dates.add(toISODate(getDayDate(state.settings.sprintStartDate, idx)));
-    }
+/**
+ * STRICT, HONEST active dates:
+ * Only counts dates where `user` logged >= 15 minutes in Focus Lab studyLogs
+ * (OR explicitly logged an official Break / Lite day).
+ * Ignores stray bank credits, late proofs, PR merges, and shifted quiz dates!
+ */
+export function collectActiveDates(state: SprintState, user: PartnerId): Set<string> {
+  const dates = new Set<string>();
+  const byDate = collectStudySecByDate(state, user);
+  byDate.forEach((sec, iso) => {
+    if (sec >= MIN_DAILY_STUDY_SEC) dates.add(iso);
   });
 
-  // 4) Manual STAR Bugs logged
-  for (const b of state.starBugs || []) {
-    if (b.owner === user) dates.add(toISODate(new Date(b.createdAt)));
-  }
-
-  // 5) Official Break / Lite days count as protected rest dates
+  // Explicit official Break / Lite days also protect streak
   for (const br of state.breaks || []) {
     if (br.mode === "joint" || br.by === user) {
       const idx = DAYS.findIndex((d) => d.id === br.dayId);
@@ -76,9 +70,30 @@ export function collectActiveDates(state: SprintState, user: PartnerId): Set<str
   return dates;
 }
 
+/** Compute longest consecutive historical streak from verified active + frozen dates. */
+export function computeHistoricalBest(activeDates: Set<string>, frozenDates: string[]): number {
+  const all = Array.from(new Set([...activeDates, ...frozenDates])).sort();
+  if (all.length === 0) return 0;
+  let best = 1;
+  let run = 1;
+  for (let i = 1; i < all.length; i++) {
+    const prev = new Date(`${all[i - 1]}T00:00:00`);
+    const cur = new Date(`${all[i]}T00:00:00`);
+    const diff = Math.round((cur.getTime() - prev.getTime()) / 86400000);
+    if (diff === 1) {
+      run++;
+      if (run > best) best = run;
+    } else if (diff > 1) {
+      run = 1;
+    }
+  }
+  return best;
+}
+
 export interface StreakDayTile {
   dateISO: string;
   label: string;
+  minutes: number;
   status: "done" | "frozen" | "missed" | "today-open";
   isToday: boolean;
 }
@@ -87,6 +102,7 @@ export interface ComputedStreakInfo {
   current: number;
   best: number;
   activeToday: boolean;
+  todaySec: number;
   atRisk: boolean;
   freezesAvailable: number;
   tierLabel: string;
@@ -112,40 +128,35 @@ export function computePartnerStreak(state: SprintState, user: PartnerId): Compu
   const todayStr = toISODate(today);
 
   const meta = state.streaks?.[user] || createDefaultStreakMeta();
+  const secByDate = collectStudySecByDate(state, user);
   const activeDates = collectActiveDates(state, user);
-  const frozenSet = new Set(meta.frozenDates || []);
+  // Ignore stale un-reconciled frozenDates from v1 bug until reconciled
+  const frozenList = meta.reconciledV2 ? meta.frozenDates || [] : [];
+  const frozenSet = new Set(frozenList);
   const activeToday = activeDates.has(todayStr);
+  const todaySec = secByDate.get(todayStr) || 0;
 
-  // Walk backwards from today (if done today) or yesterday (if today is still open)
   let current = 0;
-  let freezesLeftToApply = 0; // Only persisted freezes show as frozen in read-only calc
   const startOffset = activeToday ? 0 : 1;
-
   for (let i = startOffset; i < 90; i++) {
     const dt = new Date(today);
     dt.setDate(dt.getDate() - i);
     const iso = toISODate(dt);
-    if (activeDates.has(iso)) {
-      current++;
-    } else if (frozenSet.has(iso)) {
-      current++;
-      freezesLeftToApply++;
-    } else {
-      break;
-    }
+    if (activeDates.has(iso) || frozenSet.has(iso)) current++;
+    else break;
   }
-  void freezesLeftToApply;
 
-  const best = Math.max(meta.bestStreak || 0, current);
+  const trueBest = computeHistoricalBest(activeDates, frozenList);
+  const best = meta.reconciledV2 ? Math.max(meta.bestStreak || 0, trueBest, current) : Math.max(trueBest, current);
   const tier = getStreakTier(current);
 
-  // 14-day heatmap tiles (oldest -> today)
   const tiles14: StreakDayTile[] = [];
   for (let i = 13; i >= 0; i--) {
     const dt = new Date(today);
     dt.setDate(dt.getDate() - i);
     const iso = toISODate(dt);
     const isToday = i === 0;
+    const mins = Math.round((secByDate.get(iso) || 0) / 60);
     const status: StreakDayTile["status"] = activeDates.has(iso)
       ? "done"
       : frozenSet.has(iso)
@@ -156,6 +167,7 @@ export function computePartnerStreak(state: SprintState, user: PartnerId): Compu
     tiles14.push({
       dateISO: iso,
       label: dt.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" }),
+      minutes: mins,
       status,
       isToday
     });
@@ -171,8 +183,9 @@ export function computePartnerStreak(state: SprintState, user: PartnerId): Compu
     current,
     best,
     activeToday,
+    todaySec,
     atRisk: !activeToday && current > 0,
-    freezesAvailable: meta.freezesAvailable,
+    freezesAvailable: meta.reconciledV2 ? meta.freezesAvailable : Math.max(1, meta.freezesAvailable),
     tierLabel: tier.label,
     multiplier: tier.mult,
     nextMilestone: tier.next,
@@ -183,12 +196,12 @@ export function computePartnerStreak(state: SprintState, user: PartnerId): Compu
   };
 }
 
-/** Consecutive days where BOTH Binit and Arman stayed active (or used a freeze). */
+/** Consecutive days where BOTH Binit and Arman logged ≥15m study time (or used a valid freeze). */
 export function computeDuoStreak(state: SprintState): number {
   const bInfo = computePartnerStreak(state, "binit");
   const aInfo = computePartnerStreak(state, "arman");
-  const bFrozen = new Set(state.streaks?.binit?.frozenDates || []);
-  const aFrozen = new Set(state.streaks?.arman?.frozenDates || []);
+  const bFrozen = new Set(state.streaks?.binit?.reconciledV2 ? state.streaks.binit.frozenDates || [] : []);
+  const aFrozen = new Set(state.streaks?.arman?.reconciledV2 ? state.streaks.arman.frozenDates || [] : []);
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const bToday = bInfo.activeToday || bFrozen.has(toISODate(today));
