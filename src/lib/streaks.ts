@@ -13,7 +13,8 @@ export function createDefaultStreakMeta(): PartnerStreakMeta {
     activeDates: [],
     bestStreak: 0,
     lastRewardMilestone: 0,
-    reconciledV2: true
+    reconciledV2: true,
+    reconciledV3: true
   };
 }
 
@@ -130,8 +131,8 @@ export function computePartnerStreak(state: SprintState, user: PartnerId): Compu
   const meta = state.streaks?.[user] || createDefaultStreakMeta();
   const secByDate = collectStudySecByDate(state, user);
   const activeDates = collectActiveDates(state, user);
-  // Ignore stale un-reconciled frozenDates from v1 bug until reconciled
-  const frozenList = meta.reconciledV2 ? meta.frozenDates || [] : [];
+  // Ignore stale un-reconciled frozenDates from v1/v2 bug until reconciledV3
+  const frozenList = meta.reconciledV3 ? meta.frozenDates || [] : [];
   const frozenSet = new Set(frozenList);
   const activeToday = activeDates.has(todayStr);
   const todaySec = secByDate.get(todayStr) || 0;
@@ -147,7 +148,7 @@ export function computePartnerStreak(state: SprintState, user: PartnerId): Compu
   }
 
   const trueBest = computeHistoricalBest(activeDates, frozenList);
-  const best = meta.reconciledV2 ? Math.max(meta.bestStreak || 0, trueBest, current) : Math.max(trueBest, current);
+  const best = meta.reconciledV3 ? Math.max(meta.bestStreak || 0, trueBest, current) : Math.max(trueBest, current);
   const tier = getStreakTier(current);
 
   const tiles14: StreakDayTile[] = [];
@@ -185,7 +186,7 @@ export function computePartnerStreak(state: SprintState, user: PartnerId): Compu
     activeToday,
     todaySec,
     atRisk: !activeToday && current > 0,
-    freezesAvailable: meta.reconciledV2 ? meta.freezesAvailable : Math.max(1, meta.freezesAvailable),
+    freezesAvailable: meta.reconciledV3 ? meta.freezesAvailable : Math.max(1, meta.freezesAvailable),
     tierLabel: tier.label,
     multiplier: tier.mult,
     nextMilestone: tier.next,
@@ -200,8 +201,8 @@ export function computePartnerStreak(state: SprintState, user: PartnerId): Compu
 export function computeDuoStreak(state: SprintState): number {
   const bInfo = computePartnerStreak(state, "binit");
   const aInfo = computePartnerStreak(state, "arman");
-  const bFrozen = new Set(state.streaks?.binit?.reconciledV2 ? state.streaks.binit.frozenDates || [] : []);
-  const aFrozen = new Set(state.streaks?.arman?.reconciledV2 ? state.streaks.arman.frozenDates || [] : []);
+  const bFrozen = new Set(state.streaks?.binit?.reconciledV3 ? state.streaks.binit.frozenDates || [] : []);
+  const aFrozen = new Set(state.streaks?.arman?.reconciledV3 ? state.streaks.arman.frozenDates || [] : []);
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const bToday = bInfo.activeToday || bFrozen.has(toISODate(today));

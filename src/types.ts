@@ -512,7 +512,8 @@ export interface PartnerStreakMeta {
   activeDates: string[];         // YYYY-MM-DD dates (legacy/manual override if needed)
   bestStreak: number;
   lastRewardMilestone: number;   // Last 7-day milestone that granted a free freeze
-  reconciledV2?: boolean;        // One-time cleanup of old credit-based fake streaks
+  reconciledV2?: boolean;
+  reconciledV3?: boolean;        // Deterministic migration inside mergeWithDefaults
 }
 
 export interface SprintState {

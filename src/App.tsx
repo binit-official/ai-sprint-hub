@@ -69,7 +69,7 @@ import {
   pushBankTx
 } from "./lib/bank";
 import { BADGES, computePartnerStats, getActiveTitle } from "./lib/achievements";
-import { computeHistoricalBest, computePartnerStreak, ensureStreakMeta, MAX_FREEZE_SHIELDS, STREAK_FREEZE_PRICE } from "./lib/streaks";
+import { computePartnerStreak, ensureStreakMeta, MAX_FREEZE_SHIELDS, STREAK_FREEZE_PRICE } from "./lib/streaks";
 import { StreakHeaderPill } from "./components/StreakWidget";
 import { generateBankRef } from "./lib/bank";
 import { PET_TREATS, computeLivePetStats, ensurePartnerPets, getActiveScreenPets } from "./lib/pets";
@@ -697,34 +697,12 @@ export function App() {
   const currentStreak = streakInfo.current;
   currentStreakRef.current = currentStreak;
 
-  // One-time cleanup of old credit-based fake streaks + refund wrongly consumed complimentary Freeze Shield!
-  useEffect(() => {
-    if (!sessionUser) return;
-    const needsReconcile =
-      !state.streaks?.binit?.reconciledV2 || !state.streaks?.arman?.reconciledV2;
-    if (!needsReconcile) return;
-
-    updateState((s) => {
-      (["binit", "arman"] as PartnerId[]).forEach((pid) => {
-        const m = ensureStreakMeta(s, pid);
-        if (m.reconciledV2) return;
-        const realActive = computePartnerStreak({ ...s, streaks: { ...s.streaks, [pid]: { ...m, reconciledV2: true, frozenDates: [] } } }, pid).activeDates;
-        m.activeDates = [];
-        m.frozenDates = [];
-        m.freezesAvailable = Math.max(1, m.freezesAvailable);
-        m.bestStreak = computeHistoricalBest(realActive, []);
-        m.lastRewardMilestone = 0;
-        m.reconciledV2 = true;
-      });
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessionUser, state.streaks?.binit?.reconciledV2, state.streaks?.arman?.reconciledV2]);
-
+  // One-time cleanup handled deterministically inside mergeWithDefaults() (reconciledV3).
   // Auto-apply Streak Freeze Shield if yesterday was missed + grant +1 free Shield every 7d
   useEffect(() => {
-    if (!sessionUser) return;
+    if (!sessionUser || syncStatus.mode !== "live") return;
     const meta = state.streaks?.[sessionUser];
-    if (!meta || !meta.reconciledV2) return;
+    if (!meta || !meta.reconciledV3) return;
 
     const now = new Date();
     const yest = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
@@ -762,7 +740,7 @@ export function App() {
     if (canAutoFreeze) showToast("🧊 Streak Freeze Shield saved yesterday's streak!");
     else if (earnsFreeze) showToast(`🧊 Earned a free Streak Freeze Shield (${milestone}d milestone)!`);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessionUser, streakInfo.current, streakInfo.best, streakInfo.activeDates.size, state.streaks?.[sessionUser || "binit"]?.reconciledV2]);
+  }, [sessionUser, syncStatus.mode, streakInfo.current, streakInfo.best, streakInfo.activeDates.size, state.streaks?.[sessionUser || "binit"]?.reconciledV3]);
 
   const stats = useMemo(() => {
     const total = DAYS.length * DAILY_STEPS.length;

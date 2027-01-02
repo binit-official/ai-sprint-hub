@@ -202,8 +202,22 @@ export function mergeWithDefaults(
     doubts: Array.isArray(loaded.doubts) ? loaded.doubts : [],
     starBugs: Array.isArray(loaded.starBugs) ? loaded.starBugs : [],
     streaks: {
-      binit: loaded.streaks?.binit ? { ...createDefaultStreakMeta(), ...loaded.streaks.binit } : createDefaultStreakMeta(),
-      arman: loaded.streaks?.arman ? { ...createDefaultStreakMeta(), ...loaded.streaks.arman } : createDefaultStreakMeta()
+      binit: (() => {
+        const incoming = loaded.streaks?.binit;
+        const base = incoming ? { ...createDefaultStreakMeta(), ...incoming } : createDefaultStreakMeta();
+        if (!incoming?.reconciledV3) {
+          return { ...base, activeDates: [], frozenDates: [], freezesAvailable: Math.max(1, incoming?.freezesAvailable ?? 1), bestStreak: 0, lastRewardMilestone: 0, reconciledV2: true, reconciledV3: true };
+        }
+        return base;
+      })(),
+      arman: (() => {
+        const incoming = loaded.streaks?.arman;
+        const base = incoming ? { ...createDefaultStreakMeta(), ...incoming } : createDefaultStreakMeta();
+        if (!incoming?.reconciledV3) {
+          return { ...base, activeDates: [], frozenDates: [], freezesAvailable: Math.max(1, incoming?.freezesAvailable ?? 1), bestStreak: 0, lastRewardMilestone: 0, reconciledV2: true, reconciledV3: true };
+        }
+        return base;
+      })()
     },
     metrics: Array.isArray(loaded.metrics) ? loaded.metrics : [],
     applications: Array.isArray(loaded.applications) ? loaded.applications : [],
