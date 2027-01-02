@@ -69,6 +69,9 @@ import {
   pushBankTx
 } from "./lib/bank";
 import { BADGES, computePartnerStats, getActiveTitle } from "./lib/achievements";
+import { computePartnerStreak, ensureStreakMeta, MAX_FREEZE_SHIELDS, STREAK_FREEZE_PRICE, todayISO } from "./lib/streaks";
+import { StreakHeaderPill } from "./components/StreakWidget";
+import { generateBankRef } from "./lib/bank";
 import { PET_TREATS, computeLivePetStats, ensurePartnerPets, getActiveScreenPets } from "./lib/pets";
 import { ScreenPetsOverlay } from "./components/ScreenPetsOverlay";
 import { WebRTCCallController, type CallSnapshot } from "./lib/webrtc";
@@ -76,11 +79,14 @@ import { loadGitHubToken, pollGitHubPRChanges } from "./lib/github";
 import {
   BATCH_WINDOW_MS,
   getNotificationPermission,
+  IDLE_AWAY_MS,
+  isPresenceFresh,
   LiveCoStudyHub,
   loadClearedActivityAt,
   loadLastSeenActivityAt,
   loadSeenEventIds,
   playNotifyChime,
+  PRESENCE_HEARTBEAT_MS,
   requestDesktopNotifications,
   saveClearedActivityAt,
   saveLastSeenActivityAt,
@@ -194,8 +200,12 @@ export function App() {
   const pushTimerRef = useRef<number | null>(null);
   const suppressRemoteRef = useRef(false);
 
-  // Live Co-Study Presence & Activity Popup state
-  const [myStatus, setMyStatus] = useState<StudyStatus>("studying");
+  // Live Co-Study Presence & Activity Popup state (start as "online", never falsely "studying"!)
+  const [myStatus, setMyStatus] = useState<StudyStatus>("online");
+  const myStatusRef = useRef<StudyStatus>("online");
+  myStatusRef.current = myStatus;
+  const activeTimerRunningRef = useRef(false);
+  const lastActivityRef = useRef(Date.now());
   const [othersPresence, setOthersPresence] = useState<Partial<Record<PartnerId, PresenceInfo>>>({});
   const [livePopups, setLivePopups] = useState<LiveEvent[]>([]);
   const [ephemeralEvents, setEphemeralEvents] = useState<LiveEvent[]>([]);
@@ -219,6 +229,7 @@ export function App() {
   }, [sessionUser]);
 
   useEffect(() => {
+    activeTimerRunningRef.current = Boolean(activeTimer?.running);
     if (!activeTimer?.running) return;
     setTimerNow(Date.now());
     const id = window.setInterval(() => setTimerNow(Date.now()), 1000);
@@ -499,8 +510,18 @@ export function App() {
       setEphemeralEvents((prev) => [ev, ...prev].slice(0, 30));
     }
 
-    // 3) Automatic ₹ INR Sprint Bank Paychecks (idempotent per day/action!)
+    // 3) Automatic ₹ INR Sprint Bank Paychecks + Smart Streak Date Credit!
     const dayBucket = curDayRef.current;
+    if (["topic", "program", "milestone", "proof", "test", "pr"].includes(kind)) {
+      const tIso = todayISO();
+      updateState((s) => {
+        const meta = ensureStreakMeta(s, sessionUser);
+        if (!meta.activeDates.includes(tIso)) {
+          meta.activeDates.push(tIso);
+          if (meta.activeDates.length > 180) meta.activeDates = meta.activeDates.slice(-180);
+        }
+      });
+    }
     if (kind === "topic") {
       awardBankCredit(sessionUser, PAY_RATES.topicDone, `Topic Covered (${dayBucket})`, `topic_${dayBucket}_${detail.slice(0, 40)}`);
     } else if (kind === "program") {
@@ -677,20 +698,56 @@ export function App() {
   const curDay = DAYS[Math.max(0, Math.min(DAYS.length - 1, state.settings.currentDayIndex))];
   curDayRef.current = curDay.code;
 
-  // Live streak for ₹ INR multiplier
-  const currentStreak = useMemo(() => {
-    const breakDayIds = new Set((state.breaks || []).map((b) => b.dayId));
-    let st = 0;
-    const idx = Math.max(0, Math.min(DAYS.length - 1, state.settings.currentDayIndex));
-    for (let i = idx; i >= 0; i--) {
-      const d = state.days[DAYS[i].id];
-      const done = DAILY_STEPS.every((s) => d.checklist.binit[s.id] || d.checklist.arman[s.id]);
-      if (done || breakDayIds.has(DAYS[i].id)) st++;
-      else if (i < idx) break;
-    }
-    return st;
-  }, [state.breaks, state.days, state.settings.currentDayIndex]);
+  // Smart Streak (auto-credits real work, supports Freeze Shields & Break days!)
+  const streakInfo = useMemo(
+    () => computePartnerStreak(state, sessionUser || state.settings.activeUser),
+    [state, sessionUser]
+  );
+  const currentStreak = streakInfo.current;
   currentStreakRef.current = currentStreak;
+
+  // Auto-apply Streak Freeze Shield if yesterday was missed + grant +1 free Shield every 7d
+  useEffect(() => {
+    if (!sessionUser) return;
+    const now = new Date();
+    const yest = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+    const yestISO = `${yest.getFullYear()}-${String(yest.getMonth() + 1).padStart(2, "0")}-${String(yest.getDate()).padStart(2, "0")}`;
+    const meta = state.streaks?.[sessionUser];
+    if (!meta) return;
+
+    const needsBestUpdate = streakInfo.current > (meta.bestStreak || 0);
+    const milestone = Math.floor(streakInfo.current / 7) * 7;
+    const earnsFreeze = milestone >= 7 && milestone > (meta.lastRewardMilestone || 0) && meta.freezesAvailable < MAX_FREEZE_SHIELDS;
+    const canAutoFreeze =
+      !streakInfo.activeDates.has(yestISO) &&
+      !(meta.frozenDates || []).includes(yestISO) &&
+      meta.freezesAvailable > 0 &&
+      streakInfo.activeDates.size > 0 &&
+      (() => {
+        const twoDaysAgo = new Date(yest);
+        twoDaysAgo.setDate(twoDaysAgo.getDate() - 1);
+        const tdaISO = `${twoDaysAgo.getFullYear()}-${String(twoDaysAgo.getMonth() + 1).padStart(2, "0")}-${String(twoDaysAgo.getDate()).padStart(2, "0")}`;
+        return streakInfo.activeDates.has(tdaISO) || (meta.frozenDates || []).includes(tdaISO);
+      })();
+
+    if (!needsBestUpdate && !earnsFreeze && !canAutoFreeze) return;
+
+    updateState((s) => {
+      const m = ensureStreakMeta(s, sessionUser);
+      if (streakInfo.current > m.bestStreak) m.bestStreak = streakInfo.current;
+      if (earnsFreeze) {
+        m.freezesAvailable = Math.min(MAX_FREEZE_SHIELDS, m.freezesAvailable + 1);
+        m.lastRewardMilestone = milestone;
+      }
+      if (canAutoFreeze) {
+        m.freezesAvailable = Math.max(0, m.freezesAvailable - 1);
+        m.frozenDates.push(yestISO);
+      }
+    });
+    if (canAutoFreeze) showToast("🧊 Streak Freeze Shield saved yesterday's streak!");
+    else if (earnsFreeze) showToast(`🧊 Earned a free Streak Freeze Shield (${milestone}d milestone)!`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionUser, streakInfo.current, streakInfo.activeDates.size]);
 
   const stats = useMemo(() => {
     const total = DAYS.length * DAILY_STEPS.length;
@@ -879,18 +936,97 @@ export function App() {
     };
   }, [sessionUser, state.settings.githubRepo, emitLive, showLivePopup]);
 
-  // Auto-switch status to Away when browser tab is hidden
+  // Presence heartbeat (every 20s while active) + stale receiver sweeper + unload cleanup!
+  useEffect(() => {
+    if (!sessionUser) return;
+    const pushPresenceNow = (st: StudyStatus) => {
+      const viewLabel = view === "today" ? `Today (${curDay.code})` : view.charAt(0).toUpperCase() + view.slice(1);
+      liveHubRef.current.updatePresence({
+        user: sessionUser,
+        status: st,
+        viewLabel,
+        dayCode: curDay.code,
+        updatedAt: new Date().toISOString()
+      });
+    };
+
+    const hb = window.setInterval(() => {
+      if (document.hidden && !activeTimerRunningRef.current) return;
+      // Drop idle users from "studying" -> "idle" if no interaction for 3+ min and no running timer
+      if (
+        !activeTimerRunningRef.current &&
+        myStatusRef.current !== "break" &&
+        myStatusRef.current !== "idle" &&
+        Date.now() - lastActivityRef.current > IDLE_AWAY_MS
+      ) {
+        setMyStatus("idle");
+        pushPresenceNow("idle");
+        return;
+      }
+      pushPresenceNow(myStatusRef.current);
+    }, PRESENCE_HEARTBEAT_MS);
+
+    // Clear stale partner presence entries if heartbeat expires (> 55s)
+    const sweeper = window.setInterval(() => {
+      setOthersPresence((prev) => {
+        let changed = false;
+        const next: Partial<Record<PartnerId, PresenceInfo>> = {};
+        (["binit", "arman"] as PartnerId[]).forEach((pid) => {
+          const info = prev[pid];
+          if (info && isPresenceFresh(info)) next[pid] = info;
+          else if (info) changed = true;
+        });
+        return changed ? next : prev;
+      });
+    }, 15_000);
+
+    const onUserActivity = () => {
+      lastActivityRef.current = Date.now();
+      if (!document.hidden && myStatusRef.current === "idle") {
+        setMyStatus(activeTimerRunningRef.current ? "studying" : "online");
+      }
+    };
+    const onUnload = () => { liveHubRef.current.announceLeave(); };
+
+    window.addEventListener("pointerdown", onUserActivity, { passive: true });
+    window.addEventListener("keydown", onUserActivity, { passive: true });
+    window.addEventListener("scroll", onUserActivity, { passive: true });
+    window.addEventListener("pagehide", onUnload);
+    window.addEventListener("beforeunload", onUnload);
+    return () => {
+      window.clearInterval(hb);
+      window.clearInterval(sweeper);
+      window.removeEventListener("pointerdown", onUserActivity);
+      window.removeEventListener("keydown", onUserActivity);
+      window.removeEventListener("scroll", onUserActivity);
+      window.removeEventListener("pagehide", onUnload);
+      window.removeEventListener("beforeunload", onUnload);
+    };
+  }, [sessionUser, view, curDay.code]);
+
+  // Auto-switch status to Away when browser tab is hidden (unless Break or active Timer)
   useEffect(() => {
     if (!sessionUser) return;
     const onVis = () => {
-      setMyStatus((prev) => {
-        if (document.hidden) return prev === "break" ? "break" : "idle";
-        return prev === "idle" ? "studying" : prev;
-      });
+      if (document.hidden) {
+        if (activeTimerRunningRef.current || myStatusRef.current === "break") return;
+        setMyStatus("idle");
+        const viewLabel = view === "today" ? `Today (${curDay.code})` : view.charAt(0).toUpperCase() + view.slice(1);
+        liveHubRef.current.updatePresence({
+          user: sessionUser,
+          status: "idle",
+          viewLabel,
+          dayCode: curDay.code,
+          updatedAt: new Date().toISOString()
+        });
+      } else {
+        lastActivityRef.current = Date.now();
+        setMyStatus((prev) => (prev === "idle" ? (activeTimerRunningRef.current ? "studying" : "online") : prev));
+      }
     };
     document.addEventListener("visibilitychange", onVis);
     return () => document.removeEventListener("visibilitychange", onVis);
-  }, [sessionUser]);
+  }, [sessionUser, view, curDay.code]);
 
   const handleStartTimer = useCallback((cfg: { mode: "stopwatch" | "pomodoro"; targetMin: number; dayId: string; category: StudyCategory; note: string }) => {
     if (!sessionUser) return;
@@ -1271,6 +1407,36 @@ export function App() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <StreakHeaderPill
+              state={state}
+              onBuyFreeze={() => {
+                const bal = state.bank?.accounts?.[active]?.bankBalance || 0;
+                const meta = state.streaks?.[active];
+                if (bal < STREAK_FREEZE_PRICE) {
+                  showToast(`Need ${STREAK_FREEZE_PRICE.toLocaleString("en-IN")} INR in Sprint Bank.`);
+                  return;
+                }
+                if ((meta?.freezesAvailable || 0) >= MAX_FREEZE_SHIELDS) {
+                  showToast("Freeze Shields already maxed (3/3).");
+                  return;
+                }
+                const ref = generateBankRef();
+                const balAfter = bal - STREAK_FREEZE_PRICE;
+                updateState((s) => {
+                  const tx = pushBankTx(s, {
+                    user: active,
+                    kind: "debit",
+                    amount: STREAK_FREEZE_PRICE,
+                    title: "Streak Freeze Shield"
+                  });
+                  if (!tx) return;
+                  const m = ensureStreakMeta(s, active);
+                  m.freezesAvailable = Math.min(MAX_FREEZE_SHIELDS, m.freezesAvailable + 1);
+                });
+                pushBankSms("debit", STREAK_FREEZE_PRICE, "Streak Freeze Shield", ref, balAfter, state.bank?.accounts?.[active]?.walletCash);
+                showToast("🧊 Bought 1 Streak Freeze Shield!");
+              }}
+            />
             <BankBalanceHeaderPill
               balance={state.bank?.accounts?.[active]?.bankBalance ?? createDefaultBankState().accounts[active].bankBalance}
               onOpenBank={() => {

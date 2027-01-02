@@ -506,6 +506,14 @@ export interface StarBugEntry {
   createdAt: string;
 }
 
+export interface PartnerStreakMeta {
+  freezesAvailable: number;      // Max 3 shields
+  frozenDates: string[];         // YYYY-MM-DD dates saved by a freeze
+  activeDates: string[];         // YYYY-MM-DD dates with verified activity
+  bestStreak: number;
+  lastRewardMilestone: number;   // Last 7-day milestone that granted a free freeze
+}
+
 export interface SprintState {
   version: number;
   updatedAt: string;
@@ -514,6 +522,7 @@ export interface SprintState {
   days: Record<string, DayState>;
   doubts: DoubtItem[];
   starBugs?: StarBugEntry[];
+  streaks?: Partial<Record<PartnerId, PartnerStreakMeta>>;
   readiness: Record<string, ReadinessState>;
   metrics: MetricSnapshot[];
   applications: JobApplication[];

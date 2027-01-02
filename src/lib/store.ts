@@ -4,6 +4,7 @@ import { DAYS, READINESS_ITEMS } from "../data/curriculum";
 import { DEFAULT_START_DATE, getAutoDayIndex } from "./dates";
 import { createDefaultBankState } from "./bank";
 import { createDefaultPartnerPets } from "./pets";
+import { createDefaultStreakMeta } from "./streaks";
 import type { DayDefinition, DayState, QuizQuestion, SprintState } from "../types";
 
 export const STORAGE_KEY = "ai_sprint_hub_pro_v7";
@@ -111,6 +112,10 @@ export function createDefaultState(): SprintState {
     days,
     doubts: [],
     starBugs: [],
+    streaks: {
+      binit: createDefaultStreakMeta(),
+      arman: createDefaultStreakMeta()
+    },
     readiness,
     metrics: [],
     applications: [],
@@ -196,6 +201,10 @@ export function mergeWithDefaults(
     readiness: { ...base.readiness },
     doubts: Array.isArray(loaded.doubts) ? loaded.doubts : [],
     starBugs: Array.isArray(loaded.starBugs) ? loaded.starBugs : [],
+    streaks: {
+      binit: loaded.streaks?.binit ? { ...createDefaultStreakMeta(), ...loaded.streaks.binit } : createDefaultStreakMeta(),
+      arman: loaded.streaks?.arman ? { ...createDefaultStreakMeta(), ...loaded.streaks.arman } : createDefaultStreakMeta()
+    },
     metrics: Array.isArray(loaded.metrics) ? loaded.metrics : [],
     applications: Array.isArray(loaded.applications) ? loaded.applications : [],
     slate: {
@@ -386,6 +395,10 @@ export class RealtimeRoom {
       days: state.days,
       doubts: state.doubts,
       starBugs: state.starBugs || [],
+      streaks: state.streaks || {
+        binit: createDefaultStreakMeta(),
+        arman: createDefaultStreakMeta()
+      },
       readiness: state.readiness,
       metrics: state.metrics,
       applications: state.applications,

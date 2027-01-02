@@ -3,12 +3,24 @@ import type { ActivityKind, ActivityLogEntry, PartnerId, ViewId } from "../types
 
 export type StudyStatus = "studying" | "building" | "online" | "break" | "call" | "idle";
 
+export const PRESENCE_STALE_MS = 55 * 1000;      // Treat partner offline if no heartbeat for 55s
+export const PRESENCE_HEARTBEAT_MS = 20 * 1000;  // Refresh heartbeat every 20s while active
+export const IDLE_AWAY_MS = 3 * 60 * 1000;       // Auto-drop to Away after 3m of inactivity (no timer)
+
 export interface PresenceInfo {
   user: PartnerId;
   status: StudyStatus;
   viewLabel: string;
   dayCode: string;
   updatedAt: string;
+  offline?: boolean;
+}
+
+export function isPresenceFresh(info: PresenceInfo | undefined, nowMs = Date.now()): boolean {
+  if (!info || info.offline) return false;
+  const ts = new Date(info.updatedAt).getTime();
+  if (!Number.isFinite(ts)) return false;
+  return nowMs - ts <= PRESENCE_STALE_MS;
 }
 
 export type LiveEvent = ActivityLogEntry & { kind: ActivityKind; targetView?: ViewId };
@@ -208,7 +220,8 @@ export class LiveCoStudyHub {
         if (!msg) return;
         if (msg.type === "event" && msg.payload) this.deliverEvent(msg.payload as LiveEvent);
         else if (msg.type === "presence" && msg.payload && msg.payload.user !== this.me) {
-          this.onPresence?.({ [msg.payload.user]: msg.payload });
+          const p = msg.payload as PresenceInfo;
+          this.onPresence?.(p.offline ? { [p.user]: undefined } : { [p.user]: p });
         }
       };
       this.bc.postMessage({ type: "presence", payload: initialPresence });
@@ -225,12 +238,23 @@ export class LiveCoStudyHub {
           if (!this.channel) return;
           const raw = this.channel.presenceState<PresenceInfo>();
           const others: Partial<Record<PartnerId, PresenceInfo>> = {};
+          const nowMs = Date.now();
           Object.entries(raw).forEach(([key, arr]) => {
             if ((key === "binit" || key === "arman") && key !== this.me && arr.length > 0) {
-              others[key] = arr[arr.length - 1];
+              // Pick the newest fresh heartbeat entry (prevents ghost "studying" from stale tabs!)
+              const newest = arr
+                .slice()
+                .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime())[0];
+              if (isPresenceFresh(newest, nowMs)) others[key] = newest;
             }
           });
           this.onPresence?.(others);
+        })
+        .on("broadcast", { event: "presence_leave" }, (msg) => {
+          const user = msg.payload?.user as PartnerId | undefined;
+          if (user && user !== this.me) {
+            this.onPresence?.({ [user]: undefined });
+          }
         })
         .on("broadcast", { event: "activity" }, (msg) => {
           if (msg.payload) this.deliverEvent(msg.payload as LiveEvent);
@@ -280,7 +304,24 @@ export class LiveCoStudyHub {
     return full;
   }
 
+  announceLeave() {
+    if (this.me && this.lastPresence) {
+      const offlineMsg: PresenceInfo = {
+        ...this.lastPresence,
+        status: "idle",
+        offline: true,
+        updatedAt: new Date().toISOString()
+      };
+      try { this.bc?.postMessage({ type: "presence", payload: offlineMsg }); } catch { /* noop */ }
+      if (this.channel && this.subscribed) {
+        try { this.channel.send({ type: "broadcast", event: "presence_leave", payload: { user: this.me } }); } catch { /* noop */ }
+        try { this.channel.untrack(); } catch { /* noop */ }
+      }
+    }
+  }
+
   disconnect() {
+    this.announceLeave();
     this.subscribed = false;
     this.pendingBroadcasts = [];
     try { this.bc?.close(); } catch { /* noop */ }

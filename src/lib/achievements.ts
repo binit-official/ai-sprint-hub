@@ -1,5 +1,6 @@
-import { DAILY_STEPS, DAYS } from "../data/curriculum";
+import { DAYS } from "../data/curriculum";
 import { PLAYBOOKS } from "../data/playbooks";
+import { computePartnerStreak } from "./streaks";
 import type { PartnerId, SprintState } from "../types";
 
 export interface BadgeDef {
@@ -115,17 +116,7 @@ export function computePartnerStats(state: SprintState, user: PartnerId): Partne
   const totalEarned = state.bank?.accounts?.[user]?.totalEarned || 0;
   const giftsSent = (state.bank?.transactions || []).filter((t) => t.user === user && t.kind === "gift_out").length;
 
-  // Streak (respecting break days!)
-  const breakDayIds = new Set((state.breaks || []).map((b) => b.dayId));
-  let streak = 0;
-  const curIdx = Math.max(0, Math.min(DAYS.length - 1, state.settings.currentDayIndex));
-  for (let i = curIdx; i >= 0; i--) {
-    const dayObj = DAYS[i];
-    const ds = state.days[dayObj.id];
-    const done = DAILY_STEPS.every((s) => ds.checklist[user][s.id]);
-    if (done || breakDayIds.has(dayObj.id)) streak++;
-    else if (i < curIdx) break;
-  }
+  const streak = computePartnerStreak(state, user).current;
 
   const xp = Math.round(
     (studySecTotal / 60) * 2 +

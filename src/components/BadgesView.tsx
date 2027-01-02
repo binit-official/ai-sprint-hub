@@ -10,6 +10,7 @@ import {
 } from "../lib/achievements";
 import { formatINR } from "../lib/bank";
 import { fmtDurationShort } from "./FocusLabView";
+import { StreakHeatmapCard } from "./StreakWidget";
 import type { PartnerId, SprintState } from "../types";
 
 const RARITY_STYLE: Record<BadgeDef["rarity"], { border: string; bg: string; label: string; color: string }> = {
@@ -181,6 +182,9 @@ export function BadgesView({
           })}
         </div>
       </section>
+
+      {/* 14-Day Streak Heatmap */}
+      <StreakHeatmapCard state={state} />
 
       {/* Equippable Titles */}
       <section className="glass-card p-5 space-y-2.5">
