@@ -52,7 +52,7 @@ export function StreakHeaderPill({
       {open && (
         <>
           <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
-          <div className="absolute right-0 mt-2 w-72 rounded-2xl bg-[var(--surface-solid)] border border-[var(--border-strong)] shadow-2xl p-4 z-50 space-y-3 text-xs">
+          <div className="absolute left-0 sm:left-0 mt-2 w-72 rounded-2xl bg-[var(--surface-solid)] border border-[var(--border-strong)] shadow-2xl p-4 z-50 space-y-3 text-xs">
             <div className="flex items-start justify-between gap-2">
               <div>
                 <div className="text-sm font-extrabold flex items-center gap-1.5">
